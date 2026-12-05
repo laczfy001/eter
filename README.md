@@ -59,8 +59,8 @@ for Icecast and a backup playout in one desktop application.
   A requested track goes into the playlist right after the item on air, below any earlier requests, marked REQUEST;
   without requests the playlist runs as usual. Requests can go in automatically or wait for approval (Requests
   button in the top bar), can be limited to selected categories and to the hours of selected clocks.
-  Settings → Website; in WordPress: Settings → Éter Radio (also the plugin's language: English by default, Dutch,
-  Hungarian, or the site's language). A *Most played* block shows the top songs of the last day, week or month.
+  Settings → Website; in WordPress: Settings → Éter Radio (also the plugin's language: English by default, any
+  installed translation, or the site's language). A *Most played* block shows the top songs of the last day, week or month.
 - **Éter Web** (`eter-web.zip`): the same widgets for any website without WordPress – one folder on any PHP web host,
   embedded with a script line (or an iframe). See `web/eter-web/README.txt`.
 - **Playlist** with planned air times and hour separators. Each row shows the start time, a type icon,
@@ -204,7 +204,7 @@ keep running, both could be on air: the backup is meant for a main computer that
 
 ### Other
 
-- English and Hungarian interface (Settings → Language).
+- English, Hungarian and any installed community translations (Settings → Language).
 - **Command palette** (Ctrl+K): find and add a track, play a cartwall button, open a page or run any menu action from
   one field.
 - **Undo / redo in the playlist** (Ctrl+Z, Ctrl+Shift+Z) and multi-row selection (Ctrl/Shift + click).
@@ -338,7 +338,7 @@ of the latest release in the browser, so a new release needs no change to the si
 - `src/db` – SQLite layer and migrations; `schema.sql` – the database schema
 - `src/sched` – playlist generation
 - `packaging` – desktop entry, Windows resources, the libproxy stand-in used in the AppImage
-- `i18n/en.json` – English interface text (see [CONTRIBUTING.md](CONTRIBUTING.md))
+- `i18n/*.json` and `i18n/web/*.json` – Weblate translation catalogs (see [instructions_languages.md](instructions_languages.md))
 
 Source comments are in Hungarian. The changes of each version are listed in [CHANGELOG.md](CHANGELOG.md); a summary of what is new since 0.18 is in
 [docs/whats-new-since-0.18.md](docs/whats-new-since-0.18.md).

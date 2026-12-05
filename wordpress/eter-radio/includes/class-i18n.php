@@ -1,5 +1,5 @@
 <?php
-// The plugin's language (Settings → Éter Radio): English by default, or Dutch, Hungarian, or the site's language.
+// The plugin's language (Settings → Éter Radio): English by default, any installed translation, or the site's language.
 // English is the source text, so it needs no file. For "auto" WordPress loads the file for the site's (or the admin
 // user's) language when it is first needed.
 

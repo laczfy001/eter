@@ -8,9 +8,20 @@ if (!defined('ETER_WEB')) {
 
 const ETER_WEB_VERSION = '1.0.1';
 const ETER_STATUSES = ['new', 'pending', 'queued', 'played', 'rejected', 'invalid', 'removed'];
-const ETER_LANGUAGES = ['en_US' => 'English', 'nl_NL' => 'Nederlands', 'hu_HU' => 'Magyar'];
-
 require_once __DIR__ . '/../config.php';
+
+function eter_languages()
+{
+    $names = ['en_US' => 'English', 'nl_NL' => 'Nederlands', 'hu_HU' => 'Magyar'];
+    $languages = ['en_US' => $names['en_US']];
+    foreach (glob(__DIR__ . '/../lang/*.php') ?: [] as $file) {
+        $code = basename($file, '.php');
+        if (preg_match('/^[A-Za-z0-9_-]+$/D', $code)) {
+            $languages[$code] = $names[$code] ?? $code;
+        }
+    }
+    return $languages;
+}
 
 function eter_data_dir()
 {
@@ -83,7 +94,7 @@ function eter_settings()
     $lang = (string) ($s['language'] ?? 'en_US');
     return [
         'key' => (string) $s['key'],
-        'language' => isset(ETER_LANGUAGES[$lang]) ? $lang : 'en_US',
+        'language' => isset(eter_languages()[$lang]) ? $lang : 'en_US',
         'refresh' => max(5, min(120, (int) ($s['refresh'] ?? 10))),
         'offline_after' => max(30, min(3600, (int) ($s['offline_after'] ?? 90))),
     ];

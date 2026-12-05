@@ -127,8 +127,7 @@ SettingsDialog::SettingsDialog(MainWindow *main) : QDialog(main), main_(main)
     auto *language = new QComboBox;
     language->setObjectName("languageCombo");
     language->setAccessibleName(TR("A felület nyelve"));
-    language->addItem(QStringLiteral("English"), QStringLiteral("en"));
-    language->addItem(QStringLiteral("Magyar"), QStringLiteral("hu"));
+    for (const QString &code : i18n::languages()) language->addItem(i18n::languageName(code), code);
     language->setMinimumWidth(220);
     const QString saved = QSettings().value("ui/language", QStringLiteral("en")).toString();
     language->setCurrentIndex(std::max(0, language->findData(saved)));

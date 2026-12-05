@@ -380,6 +380,11 @@ class Admin
                                     'hu_HU' => 'Magyar',
                                     'auto' => __('The site’s language', 'eter-radio'),
                                 ];
+                                foreach (Settings::languages() as $code) {
+                                    if (!isset($langs[$code])) {
+                                        $langs[$code] = $code;
+                                    }
+                                }
                                 foreach ($langs as $code => $name) {
                                     printf('<option value="%s"%s>%s</option>', esc_attr($code), selected($set['language'], $code, false), esc_html($name));
                                 }
