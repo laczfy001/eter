@@ -43,7 +43,7 @@ if ($in && $_SERVER['REQUEST_METHOD'] === 'POST' && hash_equals($csrf, (string) 
     if ($action === 'settings') {
         eter_update('settings', [], function (&$s) {
             $lang = (string) ($_POST['language'] ?? 'en_US');
-            $s['language'] = isset(ETER_LANGUAGES[$lang]) ? $lang : 'en_US';
+            $s['language'] = isset(eter_languages()[$lang]) ? $lang : 'en_US';
             $s['refresh'] = max(5, min(120, (int) ($_POST['refresh'] ?? 10)));
             $s['offline_after'] = max(30, min(3600, (int) ($_POST['offline_after'] ?? 90)));
         });
@@ -196,7 +196,7 @@ $base = eter_base_url();
       <input type="hidden" name="csrf" value="<?php echo h($csrf); ?>"><input type="hidden" name="action" value="settings">
       <label for="language"><?php echo h(__e('Language')); ?></label>
       <select id="language" name="language">
-        <?php foreach (ETER_LANGUAGES as $code => $name) : ?>
+        <?php foreach (eter_languages() as $code => $name) : ?>
           <option value="<?php echo h($code); ?>"<?php echo $set['language'] === $code ? ' selected' : ''; ?>><?php echo h($name); ?></option>
         <?php endforeach; ?>
       </select>
