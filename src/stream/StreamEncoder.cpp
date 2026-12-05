@@ -206,9 +206,7 @@ QString stateLabel(State s)
     case State::OnAir: return TR("AD");
     case State::Retrying: return TR("ÚJRAPRÓBÁL");
     case State::Error: return TR("HIBA");
-    default:
-        // A „KI” a keverőben a kimenetet jelenti (angolul OUT); itt a kikapcsolt állapotot.
-        return i18n::language() == QLatin1String("en") ? QStringLiteral("OFF") : QStringLiteral("KI");
+    default: return TR("Kikapcsolva");
     }
 }
 

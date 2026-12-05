@@ -11,7 +11,18 @@ class Settings
 {
     const OPTION = 'eter_radio_settings';
     const KEY_OPTION = 'eter_radio_key';
-    const LANGUAGES = ['en_US', 'nl_NL', 'hu_HU', 'auto'];
+
+    public static function languages()
+    {
+        $languages = ['en_US', 'auto'];
+        foreach (glob(ETER_RADIO_DIR . 'languages/eter-radio-*.mo') ?: [] as $file) {
+            $name = basename($file);
+            if (preg_match('/^eter-radio-([A-Za-z0-9_-]+)\.mo$/D', $name, $match)) {
+                $languages[] = $match[1];
+            }
+        }
+        return array_values(array_unique($languages));
+    }
 
     public static function all()
     {
@@ -29,7 +40,7 @@ class Settings
             $preset = Presets::DEFAULT_PRESET;
         }
         return [
-            'language' => in_array($lang, self::LANGUAGES, true) ? $lang : 'en_US',
+            'language' => in_array($lang, self::languages(), true) ? $lang : 'en_US',
             'refresh' => max(5, min(120, (int) (isset($s['refresh']) ? $s['refresh'] : 10))),
             'offline_after' => max(30, min(3600, (int) (isset($s['offline_after']) ? $s['offline_after'] : 90))),
             'preset' => Presets::is_valid($preset) ? $preset : Presets::DEFAULT_PRESET,
@@ -45,7 +56,7 @@ class Settings
         return [
             'refresh' => max(5, min(120, (int) (isset($in['refresh']) ? $in['refresh'] : 10))),
             'offline_after' => max(30, min(3600, (int) (isset($in['offline_after']) ? $in['offline_after'] : 90))),
-            'language' => in_array($lang, self::LANGUAGES, true) ? $lang : 'en_US',
+            'language' => in_array($lang, self::languages(), true) ? $lang : 'en_US',
             'preset' => Presets::is_valid($preset) ? $preset : Presets::DEFAULT_PRESET,
             'custom_css' => self::clean_css(isset($in['custom_css']) ? (string) wp_unslash($in['custom_css']) : ''),
         ];

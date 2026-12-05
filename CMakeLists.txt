@@ -14,6 +14,17 @@ endif()
 
 find_package(Qt6 REQUIRED COMPONENTS Widgets Sql Network)
 find_package(Threads REQUIRED)
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+
+file(GLOB I18N_CATALOGS CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/i18n/*.json")
+set(I18N_SOURCE "${CMAKE_CURRENT_BINARY_DIR}/generated/i18n_languages.cpp")
+add_custom_command(
+    OUTPUT "${I18N_SOURCE}"
+    COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/generated"
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/scripts/gen_i18n.py" "${I18N_SOURCE}"
+    DEPENDS "${CMAKE_SOURCE_DIR}/scripts/gen_i18n.py" ${I18N_CATALOGS}
+    VERBATIM
+)
 
 # MP3 kódoló az adásrögzítéshez (LAME, LGPL). Statikusan linkelve, ha van (Ubuntu: libmp3lame-dev, MSYS2: lame).
 find_path(LAME_INCLUDE_DIR lame/lame.h)
@@ -40,7 +51,7 @@ endif()
 add_executable(eter
     src/main.cpp
     src/i18n.cpp
-    src/i18n_en.cpp
+    "${I18N_SOURCE}"
     src/audio/Decoder.cpp
     src/audio/Source.cpp
     src/audio/Stream.cpp

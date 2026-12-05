@@ -38,9 +38,9 @@ inline QString adjective(int v)
 // Egybetűs jel a playlistben (magyarul F N E V I, angolul M F G X I – ott az F a „female”).
 inline QString letter(int v)
 {
-    static const char *hu[] = {"", "F", "N", "E", "V", "I"}, *en[] = {"", "M", "F", "G", "X", "I"};
+    static const char *labels[] = {"", "F", "N", "E", "V", "I"};
     if (!valid(v)) return QString();
-    return QString::fromLatin1(i18n::language() == QLatin1String("en") ? en[v] : hu[v]);
+    return TR(labels[v]);
 }
 inline QColor color(int v)
 {

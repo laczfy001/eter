@@ -38,7 +38,7 @@ Site builders that only allow an iframe:
 
 ?embed= can be now, next, top or request; add &count=, &period=, &heading=, &theme=light or &theme=dark.
 
-admin.php lists all embed codes ready to copy, the recent requests and the language (English, Nederlands, Magyar).
+admin.php lists all embed codes ready to copy, the recent requests and the available languages.
 
 Licence
 -------

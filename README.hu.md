@@ -324,16 +324,17 @@ Egyszeri beállítás a GitHubon: *Settings → Pages → Build and deployment �
 - `src/db` – SQLite réteg és adatbázis-frissítések; `schema.sql` – az adatbázis sémája
 - `src/sched` – playlist-generálás
 - `packaging` – asztali bejegyzés, windowsos erőforrások, az AppImage-ben használt libproxy-helyettesítő
-- `i18n/en.json` – a felület angol szövegei
+- `i18n/*.json` és `i18n/web/*.json` – Weblate-fordítási katalógusok (lásd: [instructions_languages.md](instructions_languages.md))
 
 A forrás megjegyzései magyarul vannak. Az egyes verziók változásai: [CHANGELOG.md](CHANGELOG.md); a 0.18 óta érkezett újdonságok angol nyelvű
 összefoglalója: [docs/whats-new-since-0.18.md](docs/whats-new-since-0.18.md).
 
 ## Fordítások
 
-A felület szövegei a forrásban magyarul vannak, `TR("magyar szöveg")` alakban; az angol
-megfelelőjük az `i18n/en.json` fájlban van. Módosítás után `python3 scripts/gen_i18n.py`
-generálja újra a táblát.
+A felület szövegei a forrásban magyarul vannak, `TR("magyar szöveg")` alakban; fordításuk Weblate-ben
+készül. A munkafolyamatot az [instructions_languages.md](instructions_languages.md) írja le. A CMake
+fordításkor automatikusan előállítja az asztali alkalmazás fordítótábláját; a webes csomagoló szkriptek
+generálják a PHP- és WordPress-fordítási fájlokat.
 
 ## Készítők
 

@@ -2,6 +2,7 @@
 # Packs the universal Éter Web module: build/eter-web.zip (upload the eter-web folder to any PHP web host).
 set -e
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+python3 "$ROOT/scripts/gen_wp_i18n.py"
 mkdir -p "$ROOT/build"
 rm -f "$ROOT/build/eter-web.zip"
 cd "$ROOT/web"

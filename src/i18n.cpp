@@ -1,15 +1,18 @@
 #include "i18n.h"
 
+#include <algorithm>
 #include <string_view>
 #include <unordered_map>
 
-struct I18nPair { const char *hu; const char *en; };
-extern const I18nPair kEnglish[];
-extern const int kEnglishCount;
+struct I18nPair { const char *language; const char *hu; const char *text; };
+extern const I18nPair kTranslations[];
+extern const int kTranslationCount;
+extern const char *kLanguageCodes[];
+extern const int kLanguageCount;
 
 namespace i18n {
 
-static bool english = true;
+static QString selectedLanguage = QStringLiteral("en");
 static std::unordered_map<std::string_view, QString> &table()
 {
     static std::unordered_map<std::string_view, QString> t;
@@ -18,24 +21,42 @@ static std::unordered_map<std::string_view, QString> &table()
 
 void setLanguage(const QString &code)
 {
-    english = code != QLatin1String("hu");
+    const bool available = std::any_of(kLanguageCodes, kLanguageCodes + kLanguageCount,
+                                       [&code](const char *candidate) { return code == QLatin1String(candidate); });
+    selectedLanguage = available ? code : QStringLiteral("en");
     auto &t = table();
-    if (english && t.empty()) {
-        t.reserve(static_cast<size_t>(kEnglishCount) * 2);
-        for (int i = 0; i < kEnglishCount; ++i) t.emplace(kEnglish[i].hu, QString::fromUtf8(kEnglish[i].en));
+    t.clear();
+    t.reserve(static_cast<size_t>(kTranslationCount / kLanguageCount) * 2);
+    for (int i = 0; i < kTranslationCount; ++i) {
+        if (selectedLanguage == QLatin1String(kTranslations[i].language)) {
+            t.emplace(kTranslations[i].hu, QString::fromUtf8(kTranslations[i].text));
+        }
     }
     QLocale::setDefault(locale());
 }
 
-QString language() { return english ? QStringLiteral("en") : QStringLiteral("hu"); }
+QStringList languages()
+{
+    QStringList result;
+    result.reserve(kLanguageCount);
+    for (int i = 0; i < kLanguageCount; ++i) result.append(QString::fromLatin1(kLanguageCodes[i]));
+    return result;
+}
+
+QString languageName(const QString &code)
+{
+    QString name = QLocale(code).nativeLanguageName();
+    if (!name.isEmpty()) name[0] = name[0].toUpper();
+    return name.isEmpty() ? code : name;
+}
+
+QString language() { return selectedLanguage; }
 
 QString text(const char *hungarian)
 {
-    if (english) {
-        const auto &t = table();
-        const auto it = t.find(std::string_view(hungarian));
-        if (it != t.end()) return it->second;
-    }
+    const auto &t = table();
+    const auto it = t.find(std::string_view(hungarian));
+    if (it != t.end()) return it->second;
     return QString::fromUtf8(hungarian);
 }
 
@@ -43,7 +64,9 @@ std::string textStd(const char *hungarian) { return text(hungarian).toStdString(
 
 QLocale locale()
 {
-    return english ? QLocale(QLocale::English, QLocale::UnitedKingdom) : QLocale(QLocale::Hungarian, QLocale::Hungary);
+    return selectedLanguage == QLatin1String("en")
+        ? QLocale(QLocale::English, QLocale::UnitedKingdom)
+        : QLocale(selectedLanguage);
 }
 
 } // namespace i18n

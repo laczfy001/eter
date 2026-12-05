@@ -12,9 +12,11 @@ If it is about audio, the output of `./Eter-…AppImage --selftest some-file.mp3
 
 - Build instructions are in `README.md`.
 - Source comments and the original interface strings are in Hungarian. Interface text goes
-  through `TR("magyar szöveg")`; the English text for it goes into `i18n/en.json`, then
-  `python3 scripts/gen_i18n.py` regenerates `src/i18n_en.cpp`. A string without an entry in
-  `en.json` simply shows in Hungarian.
+  through `TR("magyar szöveg")`; translations are managed in Weblate using
+  [`instructions_languages.md`](instructions_languages.md). Add the English source value to
+  `i18n/en.json`; CMake generates the desktop translation table during the build. The WordPress
+  plugin and standalone web module use `i18n/web/*.json`; their package scripts regenerate the
+  PHP, PO and MO files.
 - The database schema is in `schema.sql`. Changing it needs a migration step in
   `Database::open()` (`src/db/Database.cpp`) and a higher `PRAGMA user_version`, so existing
   databases upgrade on the next start.
