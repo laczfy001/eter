@@ -15,6 +15,7 @@
 #include <functional>
 #include <QFile>
 #include <QApplication>
+#include <QFontComboBox>
 #include <QSqlDatabase>
 #include <QProgressDialog>
 #include "Theme.h"
@@ -979,6 +980,37 @@ SettingsDialog::SettingsDialog(MainWindow *main) : QDialog(main), main_(main)
             QSettings().setValue(QStringLiteral("playlist/deleteMode"), del->currentData().toString());
         });
         pf->addRow(TR("Delete billentyű a playlistben"), del);
+        // A playlist betűje: a felbontáshoz igazítható; a sormagasságok a mérettel együtt változnak.
+        auto *fontRow = new QHBoxLayout;
+        auto *fam = new QFontComboBox;
+        fam->setObjectName("playlistFont");
+        fam->setEditable(false);
+        fam->setFontFilters(QFontComboBox::ScalableFonts);
+        fam->setCurrentFont(QFont(MainWindow::playlistFontFamily().isEmpty() ? QApplication::font().family() : MainWindow::playlistFontFamily()));
+        auto *px = new QSpinBox;
+        px->setObjectName("playlistFontPx");
+        px->setRange(10, 22);
+        px->setSuffix(QStringLiteral(" px"));
+        px->setValue(MainWindow::playlistFontPx());
+        auto *reset = new QPushButton(TR("Alapértelmezett"));
+        fontRow->addWidget(fam, 1);
+        fontRow->addWidget(px);
+        fontRow->addWidget(reset);
+        auto applyFont = [this, fam, px] {
+            QSettings().setValue("playlist/fontFamily", fam->currentFont().family() == QApplication::font().family() ? QString() : fam->currentFont().family());
+            QSettings().setValue("playlist/fontPx", px->value());
+            main_->applyPlaylistFont();
+        };
+        connect(fam, &QFontComboBox::currentFontChanged, this, applyFont);
+        connect(px, &QSpinBox::valueChanged, this, applyFont);
+        connect(reset, &QPushButton::clicked, this, [fam, px, applyFont] {
+            fam->setCurrentFont(QApplication::font());
+            px->setValue(13);
+            applyFont();
+        });
+        fam->setToolTip(TR("A playlist elemeinek betűtípusa. Alapértelmezett: az alkalmazás betűje."));
+        px->setToolTip(TR("A playlist betűmérete (alapértelmezett: 13 px). A sorok magassága a mérettel együtt változik, mindhárom nézetben."));
+        pf->addRow(TR("Playlist betűtípusa és mérete"), fontRow);
         auto *cd = new QComboBox;
         cd->setObjectName("countdownSec");
         cd->addItem(TR("ki"), 0);
@@ -989,6 +1021,27 @@ SettingsDialog::SettingsDialog(MainWindow *main) : QDialog(main), main_(main)
         root->addLayout(pf);
         small(TR("A visszaszámláló a lejátszó alján, piros sávban mutatja, mennyi van hátra az adásban lévő elemből (automata "
                  "módban a következő indulásáig)."));
+
+        cap(TR("BETŰMÉRET"));
+        small(TR("A program szövegeinek mérete (menük, gombok, listák, lejátszók). Azonnal érvényesül; a playlist betűje külön is állítható fent."));
+        auto *fpx = new QSpinBox;
+        fpx->setObjectName("uiFontPx");
+        fpx->setRange(11, 22);
+        fpx->setSuffix(QStringLiteral(" px"));
+        fpx->setValue(theme::fontPx());
+        auto *fpxReset = new QPushButton(TR("Alapértelmezett"));
+        auto *fpxRow = new QHBoxLayout;
+        fpxRow->addWidget(fpx);
+        fpxRow->addWidget(fpxReset);
+        fpxRow->addStretch(1);
+        auto *ff = new QFormLayout;
+        ff->addRow(TR("Betűméret"), fpxRow);
+        root->addLayout(ff);
+        connect(fpx, &QSpinBox::valueChanged, this, [](int v) {
+            QSettings().setValue(QStringLiteral("ui/fontPx"), v);
+            theme::reapply();
+        });
+        connect(fpxReset, &QPushButton::clicked, this, [fpx] { fpx->setValue(13); });
 
         cap(TR("A FELÜLET MÉRETE"));
         small(TR("Minden felirat, gomb és ablak ennyivel nagyobb. A program következő indításakor lép életbe."));

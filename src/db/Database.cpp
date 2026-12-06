@@ -40,8 +40,8 @@ static bool run(QSqlQuery &q)
     "i.cue_in_ms, COALESCE(i.fade_out_ms, -1), COALESCE(i.fade_curve, ''), COALESCE(i.intro_ms, 0), " \
     "COALESCE(i.cue_out_ms, 0), i.energy, i.bpm, i.dayparts, i.volume_env, i.music_key, i.analysis_ver, i.vocal, " \
     "COALESCE(i.auto_intro_ms, -1), i.added_at, i.play_count, COALESCE(i.file_size, 0), " \
-    "i.enabled, COALESCE(i.disabled_reason, ''), COALESCE(i.disabled_at, 0), COALESCE(i.trans, '')"
-static const int kItemColumns = 32;
+    "i.enabled, COALESCE(i.disabled_reason, ''), COALESCE(i.disabled_at, 0), COALESCE(i.trans, ''), i.genre"
+static const int kItemColumns = 33;
 static const char *kItemSelect = "SELECT " ETER_ITEM_COLS " FROM items i JOIN categories c ON c.id = i.category_id ";
 
 static Item readItem(const QSqlQuery &q, int o = 0)
@@ -79,6 +79,7 @@ static Item readItem(const QSqlQuery &q, int o = 0)
     it.disabledReason = q.value(o + 29).toString();
     it.disabledAt = q.value(o + 30).toLongLong();
     it.trans = ClockTrans::fromString(q.value(o + 31).toString());
+    it.genre = q.value(o + 32).toString();
     return it;
 }
 
@@ -409,6 +410,14 @@ bool Database::open(const QString &path, QString *err)
         }
         v = 22;
     }
+    if (v == 22) {
+        // 23. séma: műfaj (szabad szöveg) az elemeknél: a hangtárban, az ütemező szabályában (azonos műfaj egymás után).
+        if (!q.exec("ALTER TABLE items ADD COLUMN genre TEXT NOT NULL DEFAULT ''") || !q.exec("PRAGMA user_version = 23")) {
+            if (err) *err = TR("Az adatbázis frissítése nem sikerült: %1").arg(q.lastError().text());
+            return false;
+        }
+        v = 23;
+    }
     housekeeping();
     return true;
 }
@@ -644,8 +653,8 @@ int Database::addItem(const Item &item, QString *err)
 {
     const QFileInfo fi(item.path);
     QSqlQuery q;
-    q.prepare("INSERT INTO items (category_id, title, artist, file_path, file_size, file_mtime, duration_ms, bpm, music_key) "
-              "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)");
+    q.prepare("INSERT INTO items (category_id, title, artist, file_path, file_size, file_mtime, duration_ms, bpm, music_key, genre) "
+              "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
     q.addBindValue(item.categoryId);
     q.addBindValue(item.title);
     q.addBindValue(item.artist.isNull() ? QStringLiteral("") : item.artist);   // üres, de nem NULL
@@ -655,6 +664,7 @@ int Database::addItem(const Item &item, QString *err)
     q.addBindValue(item.durationMs);
     q.addBindValue(item.bpm > 0 ? item.bpm : 0.0);
     q.addBindValue(item.musicKey >= 1 && item.musicKey <= 24 ? item.musicKey : 0);
+    q.addBindValue(item.genre.trimmed().isEmpty() ? QStringLiteral("") : item.genre.trimmed());
     if (!q.exec()) {
         if (err) *err = q.lastError().text();
         return 0;
@@ -1974,6 +1984,38 @@ void Database::setItemVocal(const QVector<int> &ids, int vocal)
     endBatch();
 }
 
+void Database::setItemGenre(const QVector<int> &ids, const QString &genre)
+{
+    const QString g = genre.simplified().left(80);
+    if (remoteHook)
+        for (int id : ids) remoteHook("setItemGenre", QJsonObject{{"item", id}, {"genre", g}});
+    beginBatch();
+    for (int id : ids) {
+        QSqlQuery q;
+        q.prepare("UPDATE items SET genre = ? WHERE id = ?");
+        q.addBindValue(g);            // üres, nem NULL
+        q.addBindValue(id);
+        run(q);
+    }
+    endBatch();
+}
+
+QStringList Database::genres()
+{
+    // Kisbetű-nagybetű különbség nélkül egy műfaj; a leggyakoribb írásmódot mutatja.
+    QSqlQuery q("SELECT genre, COUNT(*) FROM items WHERE genre <> '' GROUP BY genre");
+    QHash<QString, QPair<QString, int>> best;
+    while (q.next()) {
+        const QString g = q.value(0).toString();
+        auto &b = best[g.toLower()];
+        if (q.value(1).toInt() > b.second) b = {g, q.value(1).toInt()};
+    }
+    QStringList out;
+    for (const auto &b : best) out << b.first;
+    out.sort(Qt::CaseInsensitive);
+    return out;
+}
+
 void Database::setItemTrans(const QVector<int> &ids, const ClockTrans &trans)
 {
     ClockTrans t = trans;
@@ -2190,7 +2232,7 @@ bool Database::mirrorLibrary(const QVector<Category> &categories, const QVector<
     }
     ok = ok && ins.prepare("INSERT INTO items (id, category_id, title, artist, file_path, duration_ms, last_played_at, cue_in_ms, "
                            "intro_ms, mix_out_ms, cue_out_ms, fade_out_ms, fade_curve, auto_mix_out_ms, energy, bpm, dayparts, volume_env, "
-                           "music_key, analysis_ver, vocal) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+                           "music_key, analysis_ver, vocal, genre) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
     QSet<QString> paths;
     for (const Item &it : items) {
         if (!ok) break;
@@ -2218,6 +2260,7 @@ bool Database::mirrorLibrary(const QVector<Category> &categories, const QVector<
         ins.addBindValue(it.musicKey);
         ins.addBindValue(it.analysisVer);
         ins.addBindValue(it.vocal);
+        ins.addBindValue(it.genre);
         ok = ins.exec();
     }
     if (!ok) {

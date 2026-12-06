@@ -170,7 +170,7 @@ void apply(QApplication &app)
         QFontDatabase::addApplicationFont(f);
 
     QFont font("IBM Plex Sans");
-    font.setPixelSize(13);
+    font.setPixelSize(fontPx());
     app.setFont(font);
 
     app.setStyle(QStyleFactory::create("Fusion"));
@@ -380,8 +380,34 @@ QString hex(const char *hexv) { return c(hexv).name(); }
 
 void rawCss(QWidget *w) { w->setProperty("_eterCssRaw", true); }
 
-QString css(const QString &sheet)
+// A betűméret-beállítás (Beállítások → Megjelenés): a stíluslapok „font-size: Npx” értékei az alapméret (13 px) arányában nőnek.
+static QString scaleFonts(const QString &sheet)
 {
+    const int px = fontPx();
+    if (px == 13) return sheet;
+    static const QRegularExpression re(QStringLiteral("font-size:\\s*(\\d+)px"));
+    QString out;
+    out.reserve(sheet.size());
+    qsizetype last = 0;
+    auto it = re.globalMatch(sheet);
+    while (it.hasNext()) {
+        const auto m = it.next();
+        out += sheet.mid(last, m.capturedStart() - last);
+        out += QStringLiteral("font-size: %1px").arg(std::max(8, int(std::lround(m.captured(1).toInt() * px / 13.0))));
+        last = m.capturedEnd();
+    }
+    out += sheet.mid(last);
+    return out;
+}
+
+int fontPx()
+{
+    return std::clamp(QSettings().value(QStringLiteral("ui/fontPx"), 13).toInt(), 11, 22);
+}
+
+QString css(const QString &sheetIn)
+{
+    const QString sheet = scaleFonts(sheetIn);
     if (g_identity) return sheet;
     static const QRegularExpression re(QStringLiteral("#([0-9a-fA-F]{6})\\b"));
     QString out;
@@ -706,6 +732,9 @@ void reapply()
 {
     loadColors();
     if (auto *app = qobject_cast<QApplication *>(QCoreApplication::instance())) {
+        QFont f = app->font();
+        f.setPixelSize(fontPx());
+        app->setFont(f);
         drawCheck();
         applyPalette(*app);
         app->setStyleSheet(styleSheet());

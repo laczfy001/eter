@@ -1035,6 +1035,8 @@ QWidget *MainWindow::buildPlaylistPanel()
     h->addWidget(title);
     // Nézetváltó: normál, tömör, kártya (a választás megmarad).
     playlistView_ = std::clamp(db_->setting("playlist_view", "0").toInt(), 0, 2);
+    plFont_ = playlistFontFamily();
+    plPx_ = playlistFontPx();
     {
         auto *grp = new QWidget;
         auto *gl = new QHBoxLayout(grp);
@@ -1188,7 +1190,7 @@ QWidget *MainWindow::buildPlaylistPanel()
         if (view_[v].kind == ViewRow::Item) {
             // A sor jobb szélén lévő nyíl: a mini mix editor lenyitása.
             const QPoint pos = table_->viewport()->mapFromGlobal(QCursor::pos());
-            if (pos.x() >= table_->viewport()->width() - 34 && nextPlayableAfter(view_[v].row) >= 0) {
+            if (pos.x() >= table_->viewport()->width() - int(34 * playlistScale()) && nextPlayableAfter(view_[v].row) >= 0) {
                 // A lista újraépítése ne a táblázat saját egérkezelője alatt történjen.
                 const int id = rows_[view_[v].row].id;
                 QTimer::singleShot(0, this, [this, id] { if (rowById(id)) toggleMini(id); });
@@ -1204,7 +1206,7 @@ QWidget *MainWindow::buildPlaylistPanel()
     connect(table_, &QTableWidget::cellDoubleClicked, this, [this](int v, int) {
         if (v < 0 || v >= view_.size() || view_[v].kind != ViewRow::Item) return;
         const QPoint pos = table_->viewport()->mapFromGlobal(QCursor::pos());
-        if (pos.x() >= table_->viewport()->width() - 34) return;           // a nyílra kattintás nem betöltés
+        if (pos.x() >= table_->viewport()->width() - int(34 * playlistScale())) return;           // a nyílra kattintás nem betöltés
         const int r = view_[v].row;
         // A dupla kattintás választható (Beállítások → Megjelenés): betöltés, következőnek, szerkesztő, előhallgatás,
         // átmenet, semmi.
@@ -2066,7 +2068,45 @@ static QString mmss(qint64 ms)
     return QStringLiteral("%1:%2").arg(ms / 60000).arg(ms / 1000 % 60, 2, 10, QLatin1Char('0'));
 }
 
+// A playlist-sor rajzolása a beállított betűmérettel: a sort a mérettel arányosan nagyítjuk/kicsinyítjük, így a kiosztás
+// (térközök, oszlopok) a betűvel együtt arányos marad, bármilyen felbontáson.
 void MainWindow::paintPlaylistRow(QPainter *p, const QStyleOptionViewItem &opt, int v) const
+{
+    const bool wave = v >= 0 && v < view_.size() && view_[v].kind == ViewRow::Wave;
+    const double s = wave ? 1.0 : playlistScale();
+    QStyleOptionViewItem o = opt;
+    if (!plFont_.isEmpty()) o.font.setFamily(plFont_);
+    if (qFuzzyCompare(s, 1.0)) {
+        paintPlaylistRowAt(p, o, v);
+        return;
+    }
+    p->save();
+    p->setClipRect(opt.rect);
+    p->translate(opt.rect.topLeft());
+    p->scale(s, s);
+    o.rect = QRect(0, 0, int(std::ceil(opt.rect.width() / s)), int(std::ceil(opt.rect.height() / s)));
+    paintPlaylistRowAt(p, o, v);
+    p->restore();
+}
+
+QString MainWindow::playlistFontFamily() { return QSettings().value("playlist/fontFamily").toString(); }
+int MainWindow::playlistFontPx() { return std::clamp(QSettings().value("playlist/fontPx", 13).toInt(), 10, 22); }
+
+void MainWindow::applyPlaylistFont()
+{
+    const QString family = playlistFontFamily();
+    const int px = playlistFontPx();
+    if (family == plFont_ && px == plPx_) return;
+    plFont_ = family;
+    plPx_ = px;
+    const int keep = selectedRowId();
+    applyRowHeights();
+    table_->viewport()->update();
+    if (keep >= 0) selectRowId(keep);
+    followPlaying();
+}
+
+void MainWindow::paintPlaylistRowAt(QPainter *p, const QStyleOptionViewItem &opt, int v) const
 {
     if (v < 0 || v >= view_.size()) return;
     const ViewRow &vr = view_[v];
@@ -2077,15 +2117,15 @@ void MainWindow::paintPlaylistRow(QPainter *p, const QStyleOptionViewItem &opt, 
     const QRect r = opt.rect;
     const bool selected = opt.state & QStyle::State_Selected;
     const QColor panel = theme::c("#1b1e24"), line = theme::c("#0f1114");
-    QFont sans = opt.font, sansBold = opt.font, small = opt.font, mono("IBM Plex Mono"), monoBig("IBM Plex Mono"), monoSmall("IBM Plex Mono");
-    sans.setPixelSize(12);
-    sansBold.setPixelSize(14);
-    sansBold.setWeight(QFont::DemiBold);
+    // Betűk: a hangtár listájához igazodnak (az alkalmazás betűje 13 px, normál vastagság; a számok IBM Plex Mono 12 px).
+    QFont sans = opt.font, sansBold = opt.font, small = opt.font, titleF = opt.font, mono("IBM Plex Mono"), monoBig("IBM Plex Mono"), monoSmall("IBM Plex Mono");
+    sans.setPixelSize(13);
+    titleF.setPixelSize(13);
+    sansBold.setPixelSize(13);
+    sansBold.setWeight(QFont::DemiBold);          // csak a csoportfejlécekhez, nyilakhoz, ikonokhoz
     small.setPixelSize(12);
-    mono.setPixelSize(13);
-    mono.setWeight(QFont::DemiBold);
-    monoBig.setPixelSize(17);
-    monoBig.setWeight(QFont::DemiBold);
+    mono.setPixelSize(12);
+    monoBig.setPixelSize(13);
     monoSmall.setPixelSize(10);
     p->save();
     p->setClipRect(r);
@@ -2332,6 +2372,15 @@ void MainWindow::paintPlaylistRow(QPainter *p, const QStyleOptionViewItem &opt, 
             p->setPen(theme::c(QColor(Qt::white)));
             p->drawText(QRect(right - 44, r.top(), 44, r.height()), Qt::AlignRight | Qt::AlignVCenter, remain.isEmpty() ? lenTxt : remain);
             right -= 52;
+            if (row.item.introMs > 0 && !row.overlay && row.item.kind == QLatin1String("music")) {
+                // az intró hossza (mint a normál nézet első oszlopának alján)
+                const QString it = TR("intro %1").arg(mmss(row.item.introMs));
+                p->setFont(monoSmall);
+                p->setPen(sub);
+                const int w = QFontMetrics(monoSmall).horizontalAdvance(it) + 4;
+                p->drawText(QRect(right - w, r.top(), w, r.height()), Qt::AlignRight | Qt::AlignVCenter, it);
+                right -= w + 10;
+            }
             if (!status.isEmpty()) {
                 QFont st = small;
                 st.setPixelSize(11);
@@ -2344,8 +2393,7 @@ void MainWindow::paintPlaylistRow(QPainter *p, const QStyleOptionViewItem &opt, 
             }
             drawChips(right, r.center().y(), 14);
             const int tw = std::max(40, right - 8 - x);
-            QFont tf = sansBold;
-            tf.setPixelSize(13);
+            const QFont tf = titleF;
             const QString title = QFontMetrics(tf).elidedText(row.item.title, Qt::ElideRight, tw);
             p->setFont(tf);
             p->setPen(theme::c("#f3f4f6"));
@@ -2407,8 +2455,7 @@ void MainWindow::paintPlaylistRow(QPainter *p, const QStyleOptionViewItem &opt, 
         }
         // jobb oszlop: hossz (adásban: hátralévő idő) és az állapot jelvénye
         QFont lenFont("IBM Plex Mono");
-        lenFont.setPixelSize(22);
-        lenFont.setWeight(QFont::DemiBold);
+        lenFont.setPixelSize(16);
         p->setFont(lenFont);
         p->setPen(theme::c(QColor(Qt::white)));
         p->drawText(QRect(card.right() - 124, card.top() + 8, 110, 28), Qt::AlignRight | Qt::AlignVCenter, lenTxt);
@@ -2433,13 +2480,11 @@ void MainWindow::paintPlaylistRow(QPainter *p, const QStyleOptionViewItem &opt, 
         // cím, előadó, kategória (és a tempó / hangnem)
         const int tx = card.left() + 20;
         const int tw = std::max(60, rightEdge - tx);
-        QFont tf = sansBold;
-        tf.setPixelSize(17);
+        const QFont tf = titleF;
         p->setFont(tf);
         p->setPen(theme::c("#f6f7f9"));
         p->drawText(QRect(tx, card.top() + 9, tw, 24), Qt::AlignLeft | Qt::AlignVCenter, QFontMetrics(tf).elidedText(row.item.title, Qt::ElideRight, tw));
-        QFont af = sans;
-        af.setPixelSize(13);
+        const QFont af = sans;
         p->setFont(af);
         p->setPen(theme::c("#b4bcc8"));
         p->drawText(QRect(tx, card.top() + 33, tw, 18), Qt::AlignLeft | Qt::AlignVCenter, QFontMetrics(af).elidedText(row.item.artist, Qt::ElideRight, tw));
@@ -2455,6 +2500,7 @@ void MainWindow::paintPlaylistRow(QPainter *p, const QStyleOptionViewItem &opt, 
         p->setPen(theme::c("#aab2be"));
         QString meta = row.item.categoryName;
         if (row.item.kind == QLatin1String("music")) {
+            if (row.item.introMs > 0 && !row.overlay) meta += QStringLiteral("  ·  ") + TR("intro %1").arg(mmss(row.item.introMs));
             QStringList flow;
             if (row.item.bpm > 0) flow << QString::number(row.item.bpm, 'f', 0);
             if (mkey::valid(row.item.musicKey)) flow << mkey::display(row.item.musicKey);
@@ -2616,9 +2662,9 @@ void MainWindow::paintPlaylistRow(QPainter *p, const QStyleOptionViewItem &opt, 
     }
     // 4. cím és előadó
     const int tw = std::max(40, right - 8 - x);
-    p->setFont(sansBold);
+    p->setFont(titleF);
     p->setPen(theme::c("#f3f4f6"));
-    p->drawText(QRect(x, r.top() + 6, tw, 20), Qt::AlignLeft | Qt::AlignVCenter, QFontMetrics(sansBold).elidedText(row.item.title, Qt::ElideRight, tw));
+    p->drawText(QRect(x, r.top() + 6, tw, 20), Qt::AlignLeft | Qt::AlignVCenter, QFontMetrics(titleF).elidedText(row.item.title, Qt::ElideRight, tw));
     // A második sor jobb végén a tempó és a hangnem; ha az előző zenéhez képest sérül egy szabály, figyelmeztetéssel.
     int artistW = tw;
     if (row.item.kind == QLatin1String("music")) {
@@ -4727,8 +4773,10 @@ void MainWindow::updateFlowIssues()
     const int bpmPct = db_->setting("rule_bpm_jump_pct", "0").toInt();
     const int keyRule = db_->setting("rule_key", "0").toInt();
     const int vocalMax = db_->setting("rule_vocal_max", "0").toInt();
+    const int genreMax = db_->setting("rule_genre_max", "0").toInt();
     const Row *prev = nullptr;
-    int vType = 0, vRun = 0;
+    int vType = 0, vRun = 0, gRun = 0;
+    QString gType;
     for (const Row &row : rows_) {
         if (row.overlay || row.state == Row::Skipped || row.state == Row::Failed || row.parked) continue;
         if (row.item.kind != QLatin1String("music")) {
@@ -4741,6 +4789,14 @@ void MainWindow::updateFlowIssues()
             vType = row.item.vocal;
             if (vocalMax > 0 && vRun > vocalMax && row.state != Row::Played)
                 flowIssue_.insert(row.id, TR("%1. %2 ének egymás után (legfeljebb %3)").arg(vRun).arg(vocal::adjective(vType)).arg(vocalMax));
+        }
+        if (const QString g = Scheduler::genreKey(row.item); !g.isEmpty()) {
+            gRun = g == gType ? gRun + 1 : 1;
+            gType = g;
+            if (genreMax > 0 && gRun > genreMax && row.state != Row::Played) {
+                const QString text = TR("%1. azonos műfajú szám egymás után (%2, legfeljebb %3)").arg(gRun).arg(row.item.genre.simplified()).arg(genreMax);
+                flowIssue_.insert(row.id, flowIssue_.contains(row.id) ? flowIssue_.value(row.id) + QStringLiteral("\n") + text : text);
+            }
         }
         if (prev && row.state != Row::Played) {
             QStringList why;
@@ -4761,11 +4817,14 @@ void MainWindow::updateFlowIssues()
 // A sorok magassága a playlist-nézet szerint: 0 normál, 1 tömör (egysoros), 2 kártya.
 int MainWindow::playlistRowHeight(ViewRow::Kind kind) const
 {
+    // A tömör nézet sorai kicsit nagyobb térközt kapnak (34), a magasságok a betűmérettel arányosak.
+    const double s = playlistScale();
+    auto scaled = [s](int h) { return int(std::lround(h * s)); };
     switch (kind) {
-    case ViewRow::Item: return playlistView_ == 1 ? 28 : playlistView_ == 2 ? 84 : 48;
-    case ViewRow::Header: return playlistView_ == 1 ? 30 : playlistView_ == 2 ? 56 : 36;
-    case ViewRow::Hour: return playlistView_ == 1 ? 22 : playlistView_ == 2 ? 28 : 24;
-    case ViewRow::Note: return playlistView_ == 1 ? 22 : playlistView_ == 2 ? 34 : 26;
+    case ViewRow::Item: return scaled(playlistView_ == 1 ? 34 : playlistView_ == 2 ? 84 : 48);
+    case ViewRow::Header: return scaled(playlistView_ == 1 ? 34 : playlistView_ == 2 ? 56 : 36);
+    case ViewRow::Hour: return scaled(playlistView_ == 1 ? 24 : playlistView_ == 2 ? 28 : 24);
+    case ViewRow::Note: return scaled(playlistView_ == 1 ? 24 : playlistView_ == 2 ? 34 : 26);
     case ViewRow::Wave: break;
     }
     return 150;
@@ -6146,7 +6205,7 @@ QString MainWindow::applyRemoteOp(const QJsonObject &m, remote::Connection *c, Q
         what = TR("átmenet automatikusra");
     } else if (op == QLatin1String("setItemIntro") || op == QLatin1String("setItemCueIn") || op == QLatin1String("setItemMixDefaults")
                || op == QLatin1String("clearItemMixDefaults") || op == QLatin1String("setItemEnvelope")
-               || op == QLatin1String("setItemKey") || op == QLatin1String("setItemVocal") || op == QLatin1String("setItemTrans")) {
+               || op == QLatin1String("setItemKey") || op == QLatin1String("setItemVocal") || op == QLatin1String("setItemTrans") || op == QLatin1String("setItemGenre")) {
         const int itemId = m.value("item").toInt();
         const Item it = db_->item(itemId);
         if (!it.id) return TR("Az elem már nincs a hangtárban.");
@@ -6155,6 +6214,7 @@ QString MainWindow::applyRemoteOp(const QJsonObject &m, remote::Connection *c, Q
         else if (op == QLatin1String("clearItemMixDefaults")) db_->clearItemMixDefaults(itemId);
         else if (op == QLatin1String("setItemKey")) db_->setItemKey({itemId}, std::clamp(m.value("key").toInt(), 0, 24));
         else if (op == QLatin1String("setItemVocal")) db_->setItemVocal({itemId}, std::clamp(m.value("vocal").toInt(), 0, 5));
+        else if (op == QLatin1String("setItemGenre")) db_->setItemGenre({itemId}, m.value("genre").toString());
         else if (op == QLatin1String("setItemTrans")) db_->setItemTrans({itemId}, ClockTrans::fromString(m.value("trans").toString()));
         else if (op == QLatin1String("setItemEnvelope"))
             db_->setItemVolumeEnvelope(itemId, env::toString(env::fromString(m.value("env").toString())));

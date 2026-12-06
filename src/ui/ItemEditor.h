@@ -132,7 +132,7 @@ private:
     Database *db_;
     eter::Engine *engine_;
     Item item_;
-    QLineEdit *title_, *artist_, *album_;
+    QLineEdit *title_, *artist_, *album_, *genre_;
     QSpinBox *year_;
     QComboBox *category_, *energy_, *key_, *vocal_;
     class TransOutEdit *transOut_ = nullptr;   // kilépés a következő elemre (például a szám intrójára)

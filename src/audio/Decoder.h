@@ -40,6 +40,7 @@ public:
     int64_t durationFrames() const { return duration_; }
     const std::string &title() const { return title_; }
     const std::string &artist() const { return artist_; }
+    const std::string &genre() const { return genre_; }
     const std::string &keyTag() const { return key_; }   // a fájlban tárolt hangnem-címke (TKEY / INITIALKEY)
     const std::string &bpmTag() const { return bpm_; }
 
@@ -66,7 +67,7 @@ private:
     int errors_ = 0;
     std::vector<float> fifo_;
     size_t fifoPos_ = 0;
-    std::string title_, artist_, key_, bpm_, codec_;
+    std::string title_, artist_, genre_, key_, bpm_, codec_;
     std::string path_;                      // a megnyitott fájl (az összeomlás-jelentéshez)
     std::shared_ptr<StreamInput> input_;
     AVIOContext *avio_ = nullptr;

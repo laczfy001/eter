@@ -70,6 +70,7 @@ void Decoder::close()
     fifoPos_ = 0;
     title_.clear();
     artist_.clear();
+    genre_.clear();
     key_.clear();
     bpm_.clear();
 }
@@ -171,6 +172,7 @@ bool Decoder::finishOpen(std::string *err)
 
     title_ = tag(fmt_->metadata, st->metadata, "title");
     artist_ = tag(fmt_->metadata, st->metadata, "artist");
+    genre_ = tag(fmt_->metadata, st->metadata, "genre");
     key_ = tag(fmt_->metadata, st->metadata, "TKEY");
     if (key_.empty()) key_ = tag(fmt_->metadata, st->metadata, "INITIALKEY");
     if (key_.empty()) key_ = tag(fmt_->metadata, st->metadata, "KEY");

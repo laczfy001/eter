@@ -66,6 +66,7 @@ struct Item {
     int musicKey = 0;               // hangnem 1..24 (core/MusicKey.h); 0 = nem ismert
     int analysisVer = 0;            // a háttérelemzés verziója, amellyel már megnézte
     int vocal = 0;                  // ének (core/Vocal.h); 0 = nem ismert
+    QString genre;                  // műfaj (szabad szöveg); üres = nincs megadva
     int dayparts = 0;               // napszakok bitmaszkja (lásd daypartOf); 0 = bármikor szólhat
     QString volumeEnv;              // hangerőgörbe (core/VolumeEnvelope.h: "ms:dB;…"); üres = változatlan hangerő
     qint64 autoIntroMs = -1;        // az intró-felismerés javaslata; −1 = nem nézte, 0 = nem talált
@@ -237,7 +238,7 @@ public:
     explicit Database(QObject *parent = nullptr);
     ~Database() override;
 
-    static constexpr int kSchemaVersion = 22;   // a legújabb séma (PRAGMA user_version)
+    static constexpr int kSchemaVersion = 23;   // a legújabb séma (PRAGMA user_version)
     bool open(const QString &path, QString *err = nullptr);
     QString path() const { return path_; }
 
@@ -268,6 +269,8 @@ public:
     void setItemFlow(const QVector<int> &ids, int energy, double bpm, int dayparts);
     void setItemKey(const QVector<int> &ids, int key);   // 0 = nincs megadva
     void setItemVocal(const QVector<int> &ids, int vocal);   // core/Vocal.h; 0 = nem ismert
+    void setItemGenre(const QVector<int> &ids, const QString &genre);   // üres = nincs megadva
+    QStringList genres();                                    // a hangtárban használt műfajok (ábécében)
     void setItemTrans(const QVector<int> &ids, const ClockTrans &trans);   // kilépés a következő elemre; auto = a kategória szerint
     // Online adatok gyorsítótára (TheAudioDB). found: 1 megvan, 0 nincs ilyen; fetchedAt: unix mp.
     struct OnlineMeta {

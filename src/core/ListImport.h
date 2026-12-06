@@ -11,7 +11,7 @@ namespace listimp {
 
 enum Field {
     None = 0, Path, Artist, Title, Album, Year, Category,
-    CueIn, Intro, MixPoint, Duration, Bpm, Key, Energy, Vocal, LastPlayed,
+    CueIn, Intro, MixPoint, Duration, Bpm, Key, Energy, Vocal, LastPlayed, Genre,   // új mezők a végére (a mentett megfeleltetés számai)
     FieldCount
 };
 QString fieldName(int f);
@@ -43,7 +43,7 @@ struct Options {
 struct Record {
     int row = 0;
     QString path;                       // a már átírt, helyi útvonal
-    QString artist, title, album, category;
+    QString artist, title, album, category, genre;
     int year = 0;
     qint64 cueMs = -1, introMs = -1, mixMs = -1, durationMs = -1;   // −1 = nincs az adatban
     double bpm = 0;

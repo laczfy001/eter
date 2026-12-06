@@ -89,6 +89,7 @@ QColor onColor(const QColor &background);   // olvasható szövegszín ezen a h�
 void loadColors();
 QString styleSheet();
 void reapply();                             // a megváltozott színek alkalmazása (a stíluslap újra)
+int fontPx();                               // a program betűmérete (11–22 px, alap 13): élőben érvényes
 int uiScalePercent();                       // a felület mérete (100–200 %); újraindítás után érvényes
 QString &checkImage();
 QIcon icon(Icon type, const QColor &color, bool keepWhenDisabled = false);

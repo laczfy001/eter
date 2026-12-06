@@ -32,6 +32,7 @@ struct FlowStats {
     int tempoKnown = 0, tempoOk = 0;   // ahol mindkét tempó ismert / és a szabályon belül van
     int keyKnown = 0, keyOk = 0;       // ahol mindkét hangnem ismert / és illik (Camelot)
     int vocalKnown = 0, vocalOk = 0;   // számító (férfi, női, együttes, vegyes) énekű szám / és nem lépi túl a sorozatot
+    int genreKnown = 0, genreOk = 0;   // megadott műfajú szám / és nem lépi túl az azonos műfaj sorozatát
 };
 
 // A zenei folyam szabályai két egymást követő zene között (az ütemező beállításaiból), a pontos időre igazításhoz is.
@@ -71,7 +72,9 @@ public:
 
     // Két egymást követő szám tempóeltérése százalékban (a fél- és dupla tempó egyezik); −1, ha valamelyik ismeretlen.
     static int tempoJumpPct(double fromBpm, double toBpm);
-    static FlowStats flowStats(const QVector<Entry> &entries, int bpmPct, int keyRule, int vocalMax = 0);
+    static FlowStats flowStats(const QVector<Entry> &entries, int bpmPct, int keyRule, int vocalMax = 0, int genreMax = 0);
+    // A műfaj összehasonlításhoz: kisbetűs, egyszerűsített szöveg; üres = nincs megadva (nem számít a szabályba).
+    static QString genreKey(const Item &it) { return it.genre.simplified().toLower(); }
 
     static int keyOf(const QDateTime &t) { return t.date().toString("yyyyMMdd").toInt() * 100 + t.time().hour(); }
 

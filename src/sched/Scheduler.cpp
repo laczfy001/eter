@@ -33,11 +33,14 @@ struct Picker {
     int bpmJumpPct = 0;                         // két egymást követő szám tempója legfeljebb ennyi százalékkal tér el
     int keyRule = 0;                            // hangnem (Camelot): 0 nincs, 1 előnyben az illő, 2 csak illő (ha van)
     int vocalMax = 0;                           // azonos ének (férfi, női, együttes, vegyes) legfeljebb ennyi egymás után
+    int genreMax = 0;                           // azonos műfaj legfeljebb ennyi egymás után
     int daypart = -1;                           // az épp tervezett óra napszaka
     // Az utoljára betett zenei elem, és hány lassú szám áll a végén egymás után
     const Item *prev = nullptr;
     int slowRun = 0;
     int vocalType = 0, vocalRun = 0;            // az utolsó számító ének és hányszor jött egymás után
+    QString genreType;                          // az utolsó megadott műfaj (kisbetűvel) és hányszor jött egymás után
+    int genreRun = 0;
 
     void note(const Item &it, qint64 at)
     {
@@ -61,6 +64,11 @@ struct Picker {
             vocalRun = it.vocal == vocalType ? vocalRun + 1 : 1;
             vocalType = it.vocal;
         }
+        // A műfaj nélküli szám nem számít bele, és nem is szakítja meg a sorozatot.
+        if (const QString g = Scheduler::genreKey(it); !g.isEmpty()) {
+            genreRun = g == genreType ? genreRun + 1 : 1;
+            genreType = g;
+        }
     }
 
     qint64 lastOf(const Item &it) const { return itemLast.value(it.id, 0); }
@@ -81,6 +89,7 @@ struct Picker {
         if (it.kind != QLatin1String("music")) return true;
         if (slowMax > 0 && it.energy > 0 && it.energy <= 2 && slowRun >= slowMax) return false;
         if (vocalMax > 0 && vocal::counts(it.vocal) && it.vocal == vocalType && vocalRun >= vocalMax) return false;
+        if (genreMax > 0 && genreRun >= genreMax && Scheduler::genreKey(it) == genreType && !genreType.isEmpty()) return false;
         if (!prev) return true;
         if (energyJump > 0 && it.energy > 0 && prev->energy > 0 && std::abs(it.energy - prev->energy) > energyJump) return false;
         if (bpmJumpPct > 0 && it.bpm > 0 && prev->bpm > 0) {
@@ -201,7 +210,7 @@ struct Picker {
         auto distinct = [&](int a, int b) { return !artists::shareAny(namesOf(all[a]), namesOf(all[b])); };
         // Költség: a tűrésen túli eltérés (ms), majd a zenei folyam szabályait sértő átmenetek száma (a legjobb
         // sorrendben, az előző zenétől kezdve: tempó, energiaugrás, hangnem), végül a jelöltek „kora” (a helyük összege).
-        const bool anyFlowRule = keyRule > 0 || bpmJumpPct > 0 || energyJump > 0 || vocalMax > 0 || slowMax > 0;
+        const bool anyFlowRule = keyRule > 0 || bpmJumpPct > 0 || energyJump > 0 || vocalMax > 0 || genreMax > 0 || slowMax > 0;
         int lastHard = 0;
         auto keyMisses = [&](QVector<int> &order) {
             // A legjobb sorrend: legfeljebb 3 elemnél minden permutációt megnéz.
@@ -212,7 +221,8 @@ struct Picker {
             do {
                 int cost = 0, hard = 0;
                 const Item *last = prev;
-                int vType = vocalType, vRun = vocalRun, sRun = slowRun;
+                int vType = vocalType, vRun = vocalRun, sRun = slowRun, gRun = genreRun;
+                QString gType = genreType;
                 for (int i : order) {
                     const Item &it = all[i];
                     if (slowMax > 0) {
@@ -223,6 +233,13 @@ struct Picker {
                         vRun = it.vocal == vType ? vRun + 1 : 1;
                         vType = it.vocal;
                         if (vRun > vocalMax) { cost += 2; ++hard; }
+                    }
+                    if (genreMax > 0) {
+                        if (const QString g = Scheduler::genreKey(it); !g.isEmpty()) {
+                            gRun = g == gType ? gRun + 1 : 1;
+                            gType = g;
+                            if (gRun > genreMax) { cost += 2; ++hard; }
+                        }
                     }
                     if (last) {
                         const int jump = Scheduler::tempoJumpPct(last->bpm, it.bpm);
@@ -286,11 +303,12 @@ int Scheduler::tempoJumpPct(double a, double b)
     return int(std::lround(std::abs(ratio - 1.0) * 100.0));
 }
 
-FlowStats Scheduler::flowStats(const QVector<Entry> &entries, int bpmPct, int keyRule, int vocalMax)
+FlowStats Scheduler::flowStats(const QVector<Entry> &entries, int bpmPct, int keyRule, int vocalMax, int genreMax)
 {
     FlowStats st;
     const Item *prev = nullptr;
-    int vType = 0, vRun = 0;
+    int vType = 0, vRun = 0, gRun = 0;
+    QString gType;
     for (const Entry &e : entries) {
         if (e.overlay) continue;
         if (e.item.kind != QLatin1String("music")) {
@@ -302,6 +320,12 @@ FlowStats Scheduler::flowStats(const QVector<Entry> &entries, int bpmPct, int ke
             vType = e.item.vocal;
             ++st.vocalKnown;
             if (vocalMax <= 0 || vRun <= vocalMax) ++st.vocalOk;
+        }
+        if (const QString g = genreKey(e.item); !g.isEmpty()) {
+            gRun = g == gType ? gRun + 1 : 1;
+            gType = g;
+            ++st.genreKnown;
+            if (genreMax <= 0 || gRun <= genreMax) ++st.genreOk;
         }
         if (prev) {
             ++st.transitions;
@@ -390,6 +414,7 @@ GenerateResult Scheduler::generateHours(QVector<QDateTime> hours, const QDateTim
     picker.bpmJumpPct = db_->setting("rule_bpm_jump_pct", "0").toInt();
     picker.keyRule = std::clamp(db_->setting("rule_key", "0").toInt(), 0, 2);
     picker.vocalMax = std::clamp(db_->setting("rule_vocal_max", "0").toInt(), 0, 20);
+    picker.genreMax = std::clamp(db_->setting("rule_genre_max", "0").toInt(), 0, 20);
     const qint64 tolMs = std::clamp(db_->setting("fill_tolerance_s", "15").toLongLong(), 0LL, 120LL) * 1000;
     const QVector<int> starts = daypartStarts(db_);
     for (int i = 0; i < picker.all.size(); ++i) {

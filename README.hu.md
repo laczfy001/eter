@@ -1,5 +1,7 @@
 # Éter
 
+> ## 🌐 Hivatalos weboldal: **[eter.co.hu](https://eter.co.hu)**
+
 Rádiós adáslebonyolító Linuxra, Windowsra és macOS-re: három lejátszó (A, B, C) automatikus vagy kézzel beállított keveréssel,
 cartwall, hangtár, ütemező, mix editor, távoli playlist-szerkesztés, adásrögzítés, „most szól” kiírás Icecasthoz és
 tartalék playout egyetlen asztali alkalmazásban.

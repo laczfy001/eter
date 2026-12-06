@@ -1,0 +1,73 @@
+# Éter – munkaleírás a Claude számára
+
+Ezt a fájlt minden új munkamenet elején el kell olvasni. Rövid, hogy ne vesszen el: a részletek a `CHANGELOG.md`-ben,
+a `README.md`-ben és a `docs/ROADMAP.md`-ben vannak. **Ide nem kerülhet e-mail-cím, jelszó vagy GitHub-token** (a repó nyilvános).
+
+## A projekt
+Éter: rádiós lejátszó/automatizáló (C++20, Qt6, FFmpeg, SQLite). Három lejátszó (A/B/C), ütemező, hangtár, mix-szerkesztő,
+távoli szerkesztés, webes kérések, stream. A kezelőfelület szövege **magyar a forrásban**, `TR("...")`-vel; en/de/nl fordítás van.
+
+## Munkamód (a felhasználóval)
+- **Mindig magyarul válaszolunk.** A kódkommentek is magyarok.
+- „csak kérdés”, „még ne állj neki”, „csak vizsgáld meg”, „ne módosíts semmit” → csak válaszolni, kódot nem módosítani.
+- Nagyobb új funkció előtt **GUI-terv** (Design artifact), ha a felhasználó kéri; a tervet a felhasználó jóváhagyja, utána jön a kód.
+- Hibajelzésnél (GitHub-beküldő) először az okot kell megérteni és tesztelni, utána javítani. Ne találgassunk.
+- Biztonság: a felhasználó e-mail-címe csak azonosításra való, külső szolgáltatásnak sosem küldjük (a User-Agent a GitHub projekt URL-je).
+  Tokent, jelszót nem írunk se a chatbe, se a repóba.
+- Minden szállításkor: **kiadási jegyzet + forráscsomag + git-parancsok + kész angol válasz a beküldőnek** (lásd lent).
+
+## Build
+```
+cd build/release && cmake --build . -j6        # új forrásfájl vagy verzióváltás után előbb: cmake .
+```
+A verzió a `CMakeLists.txt` `project(eter VERSION x.y.z …)` sorában van.
+
+## Verziózás (a felhasználó szabálya)
+A GitHubon az előző kiadás már fent van, ezért **minden javításnál vagy új funkciónál változik a verziószám**:
+- hibajavítás, finomítás → harmadik szám (0.52.0 → 0.52.1)
+- új funkció → középső szám (0.52.1 → 0.53.0)
+Kiadásonként: `CMakeLists.txt` verzió, `CHANGELOG.md` új szakasz (angolul, legfelül), README, ha a funkció új.
+
+## Fordítás
+1. Az új szöveg magyarul kerül a forrásba: `TR("...")`. Paraméter: `TR("%1 elem").arg(n)`.
+2. Fordítás hozzáadása a `i18n/en.json`, `de.json`, `nl.json` fájlokba (a kulcs a magyar szöveg *a forrás szerinti, escape-elt alakban*,
+   például a `\` kétszeres; indent=1, `ensure_ascii=False`, záró újsor).
+3. `python3 scripts/gen_i18n.py` → `src/i18n_*.cpp` (ezeket nem kézzel szerkesztjük).
+A német/holland fordítás gépi; anyanyelvi átnézés várat magára.
+
+## Teszt: fejlesztői kapcsolók
+Nincs egység-teszt keretrendszer; a `src/main.cpp`-ben `ETER_…_TEST` környezeti változók futtatnak célzott ellenőrzést felület nélkül:
+```
+QT_QPA_PLATFORM=offscreen ETER_LISTIMP_TEST=<mappa> ./eter
+```
+Példák: `ETER_TRANS_TEST` (átmenetek), `ETER_VIEW_SHOT` (playlist-nézetek képernyőképe, `ETER_TRANS_TEST` mellett), `ETER_TRIM_TEST`,
+`ETER_FIXCUT_TEST`, `ETER_GAP2_TEST` (kitöltés fix elemek közt), `ETER_REQFIT_TEST` (webes kérés beszúrása), `ETER_LISTIMP_TEST`,
+`ETER_QUICKVT_TEST`, `ETER_ADJUST_TEST`; `./eter --flowtest` (ütemező-folyam szabályok). A teljes lista: `grep ETER_ src/main.cpp`.
+Új hibajavításnál célszerű ilyen kapcsolót írni (hang nélkül is: hangfájlokat `wave` modullal lehet generálni). Futtatáskor `HOME`
+egy ideiglenes mappa legyen, hogy a felhasználó adatai ne keveredjenek.
+
+## Szerkezet (melyik fájl mit csinál)
+- `src/audio/` – motor (Engine, Decoder, SmartMix automix, Mixdown, stream-forrás), elemzés (Analysis), program-napló.
+- `src/core/` – hangtár-háttérelemzés (LibraryAnalyzer), hangnem/ének, lista-import (ListImport), hibanapló, NowPlaying.
+- `src/db/Database.*` – SQLite, séma-migrációk (`kSchemaVersion`, `schema.sql`); `ServerSync` – MySQL-szinkron.
+- `src/sched/Scheduler.*` – ütemező: elemválasztás szabályokkal (folyam, ének, műfaj); `ExternalPlaylist` – külső lista.
+- `src/ui/MainWindow*.cpp` – főablak, részekre bontva: `Timing` (fix pontok, igazítás, kitöltés), `Requests` (webes kérések),
+  `Docks`, `Remote`, `Backup`, `Mic`, `Upload`… A playlist rajzolása: `MainWindow::paintPlaylistRow`.
+- `src/ui/Library.cpp` (hangtár), `ItemEditor`, `MixEditorPage`, `MixdownPage`, `SchedulerPage`, `RemoteEditor`, `ListImportDialog`, `QuickVtDialog`.
+- `src/net/` – távvezérlés, webes szinkron, Icecast/stream-lekérés, előadói adatok (MusicBrainz), frissítés-ellenőrzés.
+- `src/stream/` – stream-enkóderek és hangfeldolgozó (AGC, limiter, hangosság).
+- `docs/` – felhasználói leírások; `site/`, `web/`, `wordpress/` – weboldal és webes távvezérlő; `packaging/`, `scripts/` – csomagolás, macOS/Windows build.
+
+## Szállítás (minden kiadáskor)
+1. Verzió + `CHANGELOG.md` + fordítások, build, a vonatkozó teszt lefuttatása.
+2. Forráscsomag: a repó forrásfájljai `eter-X.Y.Z-forras.tar.gz`-ben (build/, .git nélkül). Ellenőrzés: a `CMakeLists.txt`-ben
+   szereplő minden `src/...` fájl benne van-e (új fájl ne maradjon ki!).
+3. Git-parancsok a felhasználónak: `git add -A`, `git commit -m "X.Y.Z: …"`, `git tag vX.Y.Z`, `git push origin main`, `git push origin vX.Y.Z`.
+4. Kész, beilleszthető **angol válasz** a GitHub-beküldőnek.
+
+## Ismert tanulságok
+- A nem-NULL oszlopoknál az üres szöveg `QStringLiteral("")`, nem null `QString` (különben „NOT NULL” hiba; lásd `setSetting`).
+- Háttérszálból a főszálra `QMetaObject::invokeMethod(qApp, …, Qt::QueuedConnection)` és `QPointer` védelem.
+- A playlist-sorok időbecslése `plannedStart_`; a fix elemekhez igazítás (`autoAdjustFixes`) csak az *ütemező által* betett számokat veszi ki,
+  kézzel betett elemet (kérés, voice track) soha.
+- Hosszú munkamenet után az összefoglalás részleteket veszíthet: a döntések és a funkciólista a repóban legyenek (`docs/ROADMAP.md`, `CHANGELOG.md`).

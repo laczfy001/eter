@@ -9,6 +9,7 @@
 #include "core/Vocal.h"
 
 #include <QMessageBox>
+#include <QInputDialog>
 #include "Theme.h"
 #include "audio/Decoder.h"
 #include "audio/Stream.h"
@@ -251,7 +252,7 @@ void LibraryModel::apply()
         if (!smart_.isEmpty() && !smartMatch(smart_, it)) continue;
         bool match = true;
         for (const QString &w : words) {
-            if (!it.title.contains(w, Qt::CaseInsensitive) && !it.artist.contains(w, Qt::CaseInsensitive)) {
+            if (!it.title.contains(w, Qt::CaseInsensitive) && !it.artist.contains(w, Qt::CaseInsensitive) && !it.genre.contains(w, Qt::CaseInsensitive)) {
                 match = false;
                 break;
             }
@@ -278,6 +279,7 @@ void LibraryModel::apply()
             r = a < b ? -1 : a > b;
             break;
         }
+        case 10: r = col.compare(x.genre, y.genre); break;
         case 9: {   // intró nélkül, csak javaslat, megjelölt intró (hossza szerint)
             auto key = [](const Item &it) { return it.introMs > 0 ? it.introMs : it.autoIntroMs > 0 ? -1 : -2; };
             const qint64 a = key(x), b = key(y);
@@ -326,6 +328,7 @@ QVariant LibraryModel::data(const QModelIndex &index, int role) const
         case 6: return it->bpm > 0 ? QString::number(it->bpm, 'f', 0) : QString();
         case 7: return mkey::display(it->musicKey);
         case 8: return it->vocal ? vocal::name(it->vocal) : QStringLiteral("–");
+        case 10: return it->genre;
         case 9:
             if (it->introMs > 0) return formatMs(it->introMs);
             if (it->autoIntroMs > 0) return QStringLiteral("~") + formatMs(it->autoIntroMs);
@@ -386,7 +389,7 @@ QVariant LibraryModel::headerData(int section, Qt::Orientation o, int role) cons
 {
     if (o != Qt::Horizontal || role != Qt::DisplayRole) return {};
     static const QString names[] = {TR("Cím"), TR("Előadó"), TR("Kategória"),
-                                    TR("Hossz"), TR("Utoljára adásban"), TR("Energia"), TR("BPM"), TR("Hangnem"), TR("Ének"), TR("Intró")};
+                                    TR("Hossz"), TR("Utoljára adásban"), TR("Energia"), TR("BPM"), TR("Hangnem"), TR("Ének"), TR("Intró"), TR("Műfaj")};
     if (section == 4 && disabledView_) return TR("Kikapcsolva (ok)");
     return names[section];
 }
@@ -506,6 +509,7 @@ LibraryPanel::LibraryPanel(Database *db, QWidget *parent) : QFrame(parent), db_(
     view_->setColumnWidth(7, 72);
     view_->setColumnWidth(8, 120);
     view_->setColumnWidth(9, 64);
+    view_->setColumnWidth(10, 120);
     makeColumnsResizable(view_, QStringLiteral("library"));
     view_->installEventFilter(this);
     setAcceptDrops(true);
@@ -771,6 +775,24 @@ void LibraryPanel::contextMenu(const QPoint &pos)
             db_->notifyItemsChanged();
         });
     }
+    menu.addAction(ids.size() == 1 ? TR("Műfaj beállítása…") : TR("Műfaj beállítása… (%1 elem)").arg(ids.size()), this, [this, ids] {
+        // Szabad szöveg; a legördülőben a hangtárban már használt műfajok. Üresen hagyva: törlés.
+        QString cur;
+        for (int id : ids) {
+            const QString g = db_->item(id).genre;
+            if (cur.isEmpty()) cur = g;
+            else if (cur != g) { cur.clear(); break; }
+        }
+        QStringList all = db_->genres();
+        bool ok = false;
+        const QString g = QInputDialog::getItem(window(), TR("Műfaj beállítása"),
+                                                TR("Műfaj (üresen hagyva: nincs megadva):"), all, std::max<int>(0, int(all.indexOf(cur))), true, &ok);
+        if (!ok) return;
+        db_->setItemGenre(ids, g);
+        db_->notifyItemsChanged();
+        emit message(g.simplified().isEmpty() ? TR("%1 elem műfaja törölve").arg(ids.size())
+                                             : TR("%1 elem műfaja: %2").arg(ids.size()).arg(g.simplified()));
+    });
     if (ArtistInfoService *info = ArtistInfoService::instance(); info && info->anyEnabled())
         menu.addAction(ids.size() == 1 ? TR("Előadói adatok lekérése") : TR("Előadói adatok lekérése (%1 elem)").arg(ids.size()),
                        this, [info, ids] { info->requestItems(ids, true); });
@@ -907,6 +929,7 @@ void LibraryPanel::importList(const QVector<listimp::Record> &records, bool upda
                 db_->setItemFlow({id}, r.energy > 0 ? r.energy : it.energy, r.bpm > 0 ? r.bpm : it.bpm, it.dayparts);
             if (r.key > 0) db_->setItemKey({id}, r.key);
             if (r.vocal > 0) db_->setItemVocal({id}, r.vocal);
+            if (!r.genre.isEmpty() && r.genre.simplified() != it.genre) db_->setItemGenre({id}, r.genre);
             if (r.lastPlayed > 0) db_->setItemLastPlayed(id, r.lastPlayed);
         }
         db_->endBatch();
@@ -1160,6 +1183,7 @@ void ImportDialog::start()
                     it.path = path;
                     it.title = QString::fromStdString(dec.title()).trimmed();
                     it.artist = QString::fromStdString(dec.artist()).trimmed();
+                    it.genre = QString::fromStdString(dec.genre()).simplified().left(80);
                     if (it.title.isEmpty()) {
                         // Címke nélkül a fájlnévből: „Előadó - Cím"
                         const QString base = QFileInfo(path).completeBaseName();

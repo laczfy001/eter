@@ -80,7 +80,7 @@ public:
     const QVector<Item> &allItems() const { return all_; }
 
     int rowCount(const QModelIndex & = {}) const override { return rows_.size(); }
-    int columnCount(const QModelIndex & = {}) const override { return 10; }
+    int columnCount(const QModelIndex & = {}) const override { return 11; }
     QVariant data(const QModelIndex &index, int role) const override;
     QVariant headerData(int section, Qt::Orientation o, int role) const override;
     void sort(int column, Qt::SortOrder order) override;

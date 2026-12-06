@@ -1,5 +1,38 @@
 # Changelog
 
+## 0.53.0
+- README: link to the project website (eter.co.hu) at the top.
+- New setting (Settings > Appearance > Font size, 11-22 px): the text size of the whole program (menus, buttons, lists, players), applied immediately without restart. The playlist keeps its own separate font setting. The existing "Interface size" (whole-UI zoom) is unchanged.
+
+## 0.52.2
+- Compact playlist view: more vertical padding in the rows.
+- New setting (Settings > Appearance): playlist font family and size. Row heights and layout scale with the font in all three views, so it can be adapted to any screen resolution. Applies immediately; "Default" resets it.
+
+## 0.52.1
+- **Web requests went far down the playlist** (GitHub report, regression from 0.51.1). The check whether a request fits
+  before the next fixed-time item counted the whole already-filled list before the fixed point, so with a full playlist
+  every request was moved below the next fixed item – sometimes more than an hour later. Now only the request itself
+  has to finish before the fixed point, counted from where it goes (right after the item on air, below earlier
+  requests). The scheduled tracks behind it are taken out by the fixed-point adjustment as before; requests are never
+  removed by it. A request is moved below a fixed item only when it would really run into it.
+
+## 0.52.0
+- **Genre** (GitHub request). Every library item now has a genre (free text):
+  - read from the file's tag when importing (and from a *Genre* column in a CSV list import);
+  - a **Genre** column in the library (sortable, and the library search also finds genres), a *Genre* field in the item
+    editor (with completion from the genres already used) and *Set genre…* in the library's right-click menu for one or
+    many items at once;
+  - a new scheduler rule, **Scheduler → Rules → Same genre in a row** (no rule, at most 1…6): the generator avoids
+    putting more of the same genre back to back. Items without a genre don't count and don't break the run. The playlist
+    marks a row that breaks the rule with the ⚠ flow warning, and the report after generating shows how many tracks are
+    within the rule. The remote editor carries the genre along.
+  - The database is upgraded automatically (schema 23).
+
+## 0.51.3
+- **Playlist views, tweaks from feedback:** the compact and card views now show the intro length of music items (as
+  the normal view does: `intro 0:08`), and all three views use the same lettering as the library list – the
+  application font at 13 px in regular weight for titles and artists, and 12 px regular numbers – which looks cleaner.
+
 ## 0.51.2
 - **Gap fill between back-to-back fixed items** (GitHub report): with a clock made of fixed items only (for example a
   station ID every 15 minutes) and *Fill before fixed points* on, the list was filled only in the last moment – after

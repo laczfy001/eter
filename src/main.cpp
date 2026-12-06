@@ -3295,7 +3295,7 @@ int main(int argc, char **argv)
     }
     if (qEnvironmentVariableIsSet("ETER_REQFIT_TEST")) {
         // Fejlesztéshez: a weboldali kérés a fix idejű elem előtt csak akkor kap helyet, ha végig elfér. Lista: S1 3 perc,
-        // S2 3 perc, FIX1 (+9 perc), S3, FIX2 (+16 perc), S4. Kérések: 2 perces (elfér), 4 perces (FIX1 alá), 12 perces (FIX2 alá).
+        // S2 3 perc, FIX1 (+9 perc), S3, FIX2 (+16 perc), S4. Kérések: 2 és 4 perces (az elején elfér, a mögötte álló számokat a fix pont igazítása veszi ki), 12 perces (FIX2 alá).
         const int music = db.addCategory(QStringLiteral("Music"), "music", "#5cb0ff");
         const int jingles = db.addCategory(QStringLiteral("Jingle"), "jingle", "#f5a524");
         auto add = [&db](int cat, const QString &title, int secs) {
@@ -5137,6 +5137,7 @@ int main(int argc, char **argv)
             it.title = QStringLiteral("Szám %1").arg(i);
             it.artist = QStringLiteral("Előadó %1").arg(i % 45);
             it.durationMs = 170000 + rng.bounded(80000);
+            it.genre = i % 8 == 0 ? QString() : QStringList{"Pop", "Rock", "Dance", "House"}.value(i % 3 == 0 ? 0 : rng.bounded(4));   // sok Pop, minden 8. műfaj nélküli
             const int id = db.addItem(it);
             const int energy = i % 10 == 0 ? 0 : 1 + rng.bounded(5);
             const int parts = i % 6 == 0 ? (1 << 4) : 0;              // minden hatodik csak este szólhat
@@ -5171,6 +5172,7 @@ int main(int argc, char **argv)
         db.setSetting("rule_bpm_jump_pct", rules ? "25" : "0");
         db.setSetting("rule_key", rules ? qEnvironmentVariable("ETER_FLOW_KEY", "2") : QStringLiteral("0"));
         db.setSetting("rule_vocal_max", rules ? qEnvironmentVariable("ETER_FLOW_VOCAL", "2") : QStringLiteral("0"));
+        db.setSetting("rule_genre_max", rules ? qEnvironmentVariable("ETER_FLOW_GENRE", "2") : QStringLiteral("0"));
         Scheduler sched(&db);
         const QDateTime from(eter::now().date(), QTime(16, 0));
         const GenerateResult r = sched.generate(from, 6, true);           // 16–22: a 19 órás napszakhatáron át
@@ -5216,6 +5218,19 @@ int main(int argc, char **argv)
             }
         std::printf("ének-szabály %s: 2-nél hosszabb azonos sorozatban %d / %d szám · leghosszabb sorozat %d · lazítás: folyam %d\n",
                     qPrintable(db.setting("rule_vocal_max")), fs.vocalKnown - fs.vocalOk, fs.vocalKnown, longest, r.relaxedBy[1]);
+        {
+            const FlowStats gs = Scheduler::flowStats(entries, 0, 0, 0, qEnvironmentVariableIntValue("ETER_FLOW_GENRE") > 0 || !qEnvironmentVariableIsSet("ETER_FLOW_GENRE") ? 2 : 0);
+            int gLong = 0, gr = 0;
+            QString gt;
+            for (const Entry &e : entries)
+                if (const QString g = Scheduler::genreKey(e.item); e.item.kind == QLatin1String("music") && !g.isEmpty()) {
+                    gr = g == gt ? gr + 1 : 1;
+                    gt = g;
+                    gLong = std::max(gLong, gr);
+                }
+            std::printf("műfaj-szabály %s: 2-nél hosszabb azonos sorozatban %d / %d szám · leghosszabb sorozat %d\n",
+                        qPrintable(db.setting("rule_genre_max")), gs.genreKnown - gs.genreOk, gs.genreKnown, gLong);
+        }
         return 0;
     }
     if (parser.isSet(loggerTestOpt)) {

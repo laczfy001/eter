@@ -1,5 +1,7 @@
 # Éter
 
+> ## 🌐 Official website: **[eter.co.hu](https://eter.co.hu)**
+
 Radio playout and automation for Linux, Windows and macOS: three players (A, B, C) with automatic or hand-made mixing,
 a cartwall, a music library, a scheduler, a mix editor, remote playlist editing, a program logger, now playing output
 for Icecast and a backup playout in one desktop application.
@@ -37,6 +39,8 @@ for Icecast and a backup playout in one desktop application.
   the main output, with mute.
 - **Vocal rule**: tag tracks as male, female, group, mixed or instrumental (one by one or many at once from the
   library), and limit how many of the same vocal play in a row.
+- **Genre**: every item has a genre (read from the file tag, a CSV column or set by hand, one by one or many at once), and a
+  rule limits how many tracks of the same genre play in a row.
 - **Smart automatic mix**: recognises fade-out and sudden endings, soft and strong intros, and (optionally) shortens the
   overlap when tempos or keys clash; every threshold is adjustable in *Settings → Automatic mix* (with a live
   diagram of how two example items are mixed), and the Mix editor shows the plan for each transition. Jingles, ads,

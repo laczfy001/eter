@@ -114,8 +114,8 @@ void MainWindow::updateWeb()
 }
 
 // Hová kerül a következő kérés: a most szóló elem után (a megkezdett blokk és a ráfektetett elemek után), és a már
-// sorban álló kérések alá. A kérést elejétől végéig le kell játszani: ha a következő fix idejű elem előtt már nem
-// fér el, a fix elem (és blokkja) alá kerül; ha ott sem fér el a következő fix pontig, még lejjebb.
+// sorban álló kérések alá. A kérést elejétől végéig le kell játszani: ha onnan indulva nem ér véget a következő fix
+// idejű elem előtt, a fix elem (és blokkja) alá kerül; ha ott sem, még lejjebb.
 int MainWindow::requestInsertIndex(const Item &item, bool *moved) const
 {
     if (moved) *moved = false;
@@ -154,7 +154,9 @@ int MainWindow::requestInsertIndex(const Item &item, bool *moved) const
             if (r.fixedAt.isValid() && r.fixedAt > now && !r.parked && (r.state == Row::Pending || r.state == Row::Cued)) { j = k; break; }
         }
         if (j < 0) break;                                   // nincs több fix pont: bárhová elfér
-        if (arriveAt(j).addMSecs(need) <= rows_[j].fixedAt) break;    // a fix pont előtt még elfér
+        // A kérés a saját helyén (i) kezdődik; elég, ha ő maga véget ér a fix pont előtt. A mögötte álló, ütemező által
+        // betett számokat a fix ponthoz igazítás veszi ki, a kérést nem (az kézzel betett elem).
+        if (arriveAt(i).addMSecs(need) <= rows_[j].fixedAt) break;    // a fix pont előtt végig elszól
         // Nem fér el: a fix elem és a hozzá tartozó blokk (csoport, ráfektetett elemek) alá.
         i = j + 1;
         while (i < rows_.size() && ((rows_[j].groupId && rows_[i].groupId == rows_[j].groupId) || rows_[i].overlay)) ++i;

@@ -129,6 +129,7 @@ QString MainWindow::applyUpload(const QJsonObject &m, remote::Connection *c, QJs
             item.title = !u.title.isEmpty() ? u.title : QString::fromStdString(dec.title()).trimmed();
             if (item.title.isEmpty()) item.title = QFileInfo(u.name).completeBaseName();
             item.artist = QString::fromStdString(dec.artist()).trimmed();
+            item.genre = QString::fromStdString(dec.genre()).simplified().left(80);
             item.durationMs = dec.durationFrames() * 1000 / eter::kRate;
             item.musicKey = mkey::parse(QString::fromStdString(dec.keyTag()));
             item.bpm = mkey::parseBpm(QString::fromStdString(dec.bpmTag()));

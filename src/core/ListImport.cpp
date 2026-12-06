@@ -32,6 +32,7 @@ QString fieldName(int f)
     case Energy: return TR("Energia");
     case Vocal: return TR("Ének (férfi/női…)");
     case LastPlayed: return TR("Utoljára szólt");
+    case Genre: return TR("Műfaj");
     default: return TR("— kihagy —");
     }
 }
@@ -116,6 +117,7 @@ static const QHash<QString, int> &nameMap()
         {"key", Key}, {"musickey", Key}, {"initialkey", Key}, {"hangnem", Key},
         {"energy", Energy}, {"energia", Energy},
         {"gender", Vocal}, {"vocal", Vocal}, {"voice", Vocal}, {"enek", Vocal},
+        {"genre", Genre}, {"mufaj", Genre}, {"stilus", Genre}, {"style", Genre}, {"genres", Genre},
         {"lastscheduled", LastPlayed}, {"lastplayed", LastPlayed}, {"utoljaraszolt", LastPlayed}, {"lastplay", LastPlayed},
     };
     return m;
@@ -304,7 +306,7 @@ QVector<Record> records(const Table &t, const Options &o)
     auto col = [&](int f) { return o.map.indexOf(f); };
     const int cPath = col(Path), cArtist = col(Artist), cTitle = col(Title), cAlbum = col(Album), cYear = col(Year),
               cCat = col(Category), cCue = col(CueIn), cIntro = col(Intro), cMix = col(MixPoint), cDur = col(Duration),
-              cBpm = col(Bpm), cKey = col(Key), cEn = col(Energy), cVoc = col(Vocal), cLast = col(LastPlayed);
+              cBpm = col(Bpm), cKey = col(Key), cEn = col(Energy), cVoc = col(Vocal), cLast = col(LastPlayed), cGenre = col(Genre);
     for (int i = 0; i < t.rows.size(); ++i) {
         const QStringList &r = t.rows[i];
         auto at = [&](int c) { return c >= 0 ? r.value(c).trimmed() : QString(); };
@@ -316,6 +318,7 @@ QVector<Record> records(const Table &t, const Options &o)
         rec.title = at(cTitle);
         rec.album = at(cAlbum);
         rec.category = at(cCat);
+        rec.genre = at(cGenre).simplified().left(80);
         rec.year = at(cYear).left(4).toInt();
         rec.cueMs = parseTimeMs(at(cCue), o.millis);
         rec.introMs = parseTimeMs(at(cIntro), o.millis);

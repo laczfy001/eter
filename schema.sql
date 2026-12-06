@@ -76,6 +76,7 @@ CREATE TABLE items (
     disabled_reason TEXT,                                                -- miért kapcsolták ki (kézzel / sérült fájl …)
     disabled_at   INTEGER,                                               -- mikor (unix mp)
     trans         TEXT NOT NULL DEFAULT '',                              -- kilépés a következő elemre (ClockTrans; üres: a kategória szerint)
+    genre         TEXT NOT NULL DEFAULT '',                              -- műfaj (szabad szöveg, a fájl címkéjéből vagy kézzel); üres = nincs megadva
     valid_from    TEXT,
     valid_until   TEXT,
 

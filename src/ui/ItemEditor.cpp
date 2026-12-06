@@ -10,6 +10,7 @@
 #include <QApplication>
 #include <QCloseEvent>
 #include <QComboBox>
+#include <QCompleter>
 #include <QDoubleSpinBox>
 #include <QFormLayout>
 #include <cmath>
@@ -520,7 +521,17 @@ ItemEditorDialog::ItemEditorDialog(Database *db, eter::Engine *engine, int itemI
     yearRow->addSpacing(10);
     yearRow->addWidget(new QLabel(TR("Kategória")));
     yearRow->addWidget(category_, 1);
+    genre_ = new QLineEdit(item_.genre);
+    genre_->setMaxLength(80);
+    genre_->setPlaceholderText(TR("pl. Pop, Rock, Dance"));
+    genre_->setToolTip(TR("Szabad szöveg. Az ütemező szabálya (Ütemező → Azonos műfaj egymás után) ezt figyeli."));
+    {
+        auto *comp = new QCompleter(db_->genres(), genre_);
+        comp->setCaseSensitivity(Qt::CaseInsensitive);
+        genre_->setCompleter(comp);
+    }
     form2->addRow(TR("Album"), album_);
+    form2->addRow(TR("Műfaj"), genre_);
     form2->addRow(TR("Év"), yearRow);
     top->addLayout(form1, 1);
     top->addLayout(form2, 1);
@@ -796,7 +807,7 @@ ItemEditorDialog::ItemEditorDialog(Database *db, eter::Engine *engine, int itemI
     bottom->addWidget(save_);
     root->addLayout(bottom);
 
-    for (QLineEdit *e : {title_, artist_, album_}) connect(e, &QLineEdit::textEdited, this, [this] { markDirty(); });
+    for (QLineEdit *e : {title_, artist_, album_, genre_}) connect(e, &QLineEdit::textEdited, this, [this] { markDirty(); });
     connect(year_, &QSpinBox::valueChanged, this, [this] { if (!loading_) markDirty(); });
     connect(category_, &QComboBox::activated, this, [this] { markDirty(); });
     connect(energy_, &QComboBox::activated, this, [this] { markDirty(); });
@@ -1150,6 +1161,7 @@ bool ItemEditorDialog::save()
         return false;
     }
     db_->updateItemDetails(item_.id, category_->currentData().toInt(), title, artist_->text(), album_->text(), year_->value());
+    if (genre_->text().simplified() != item_.genre) db_->setItemGenre({item_.id}, genre_->text());
     db_->setItemMarkers(item_.id, cue, intro, outro);
     const QString envText = env::toString(wave_->envelope());
     if (envText != item_.volumeEnv) db_->setItemVolumeEnvelope(item_.id, envText);

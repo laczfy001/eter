@@ -535,6 +535,10 @@ private:
     QSet<int> customFrom_, vtFrom_;       // azok a sorok, amelyekből egyedi mix (illetve voice track) visz a következőbe
 public:
     void paintPlaylistRow(QPainter *p, const QStyleOptionViewItem &opt, int v) const;
+    void paintPlaylistRowAt(QPainter *p, const QStyleOptionViewItem &opt, int v) const;   // a fenti, már méretezett rajzolása
+    double playlistScale() const { return plPx_ / 13.0; }
+    QString plFont_;                                   // a playlist betűcsaládja (üres: az alkalmazásé)
+    int plPx_ = 13;                                    // a playlist betűmérete (px); a sormagasságok ezzel arányosak
     int playlistView() const { return playlistView_; }
     void setPlaylistView(int view);               // 0: normál, 1: tömör, 2: kártya
 private:
@@ -542,6 +546,12 @@ private:
     QPushButton *viewBtn_[3] = {nullptr, nullptr, nullptr};
     int playlistRowHeight(ViewRow::Kind kind) const;
     void applyRowHeights();
+public:
+    // A playlist betűtípusa és mérete (Beállítások → Megjelenés, gépenként): azonnal érvényesül.
+    void applyPlaylistFont();
+    static QString playlistFontFamily();
+    static int playlistFontPx();
+private:
     MixEditorPage *mixPage_ = nullptr;
     PlaylistEditorPage *plPage_ = nullptr;
     CartwallPanel *cartPanel_ = nullptr;
