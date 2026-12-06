@@ -28,6 +28,9 @@
 #include <QPushButton>
 #include <QSettings>
 #include <QSpinBox>
+#include <QGuiApplication>
+#include <QScreen>
+#include <QScrollArea>
 #include <QSplitter>
 #include <QStatusBar>
 #include <QTimer>
@@ -136,7 +139,15 @@ RemoteEditorWindow::RemoteEditorWindow(Database *mirror, eter::Engine *engine, Q
 {
     setWindowTitle(TR("Éter – távoli szerkesztő"));
     setWindowIcon(theme::appIcon());
-    resize(1440, 900);
+    // Az indulási méret a kijelzőhöz igazodik (13"-os laptopon a 1440 × 900 nem fér el a menüsor és a Dock mellett).
+    {
+        QSize want(1440, 900);
+        if (const QScreen *sc = QGuiApplication::primaryScreen()) {
+            const QSize av = sc->availableGeometry().size();
+            want = want.boundedTo(QSize(av.width() - 24, av.height() - 48));
+        }
+        resize(want);
+    }
     auto *central = new QWidget;
     auto *root = new QVBoxLayout(central);
     root->setContentsMargins(8, 8, 8, 8);
@@ -256,7 +267,12 @@ RemoteEditorWindow::RemoteEditorWindow(Database *mirror, eter::Engine *engine, Q
             libPreview_ = false;
         }
     });
-    split->addWidget(mix_);
+    // A Mix editor magában ~1190 px szélesség kell: keskeny kijelzőn görgethető, az ablak így nem nő a képernyőnél nagyobbra.
+    auto *mixScroll = new QScrollArea;
+    mixScroll->setFrameShape(QFrame::NoFrame);
+    mixScroll->setWidgetResizable(true);
+    mixScroll->setWidget(mix_);
+    split->addWidget(mixScroll);
     split->setStretchFactor(0, 0);
     split->setStretchFactor(1, 1);
     split->setSizes({470, 970});

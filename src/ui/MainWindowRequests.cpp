@@ -114,24 +114,60 @@ void MainWindow::updateWeb()
 }
 
 // Hová kerül a következő kérés: a most szóló elem után (a megkezdett blokk és a ráfektetett elemek után), és a már
-// sorban álló kérések alá.
-int MainWindow::requestInsertIndex() const
+// sorban álló kérések alá. A kérést elejétől végéig le kell játszani: ha a következő fix idejű elem előtt már nem
+// fér el, a fix elem (és blokkja) alá kerül; ha ott sem fér el a következő fix pontig, még lejjebb.
+int MainWindow::requestInsertIndex(const Item &item, bool *moved) const
 {
+    if (moved) *moved = false;
+    auto skipRequests = [this](int i) {
+        while (i < rows_.size() && (requestEntries_.contains(rows_[i].id) || rows_[i].overlay)) {
+            if (rows_[i].overlay && !(i > 0 && requestEntries_.contains(rows_[i - 1].id))) break;
+            ++i;
+        }
+        return i;
+    };
     int i = firstMovable();
     // A most szóló blokk végéig (egy reklámblokk ne szakadjon ketté).
     if (i > 0)
         while (i < rows_.size() && rows_[i - 1].groupId && rows_[i].groupId == rows_[i - 1].groupId) ++i;
-    // A korábbi kérések alá (és a köztük lévő ráfektetett elemek alá).
-    while (i < rows_.size() && (requestEntries_.contains(rows_[i].id) || rows_[i].overlay)) {
-        if (rows_[i].overlay && !(i > 0 && requestEntries_.contains(rows_[i - 1].id))) break;
-        ++i;
+    i = skipRequests(i);
+
+    const QDateTime now = eter::now();
+    const qint64 need = item.mixOutMs > 0 ? item.mixOutMs : std::max<qint64>(0, item.durationMs - item.cueInMs);
+    // Mikor ér a j. sorhoz a lánc: az előtte lévő (nem kihagyott) sor kezdése + a kitöltött ideje.
+    auto arriveAt = [&](int j) {
+        for (int p = j - 1; p >= 0; --p) {
+            const Row &r = rows_[p];
+            if (r.parked || r.overlay) continue;
+            QDateTime start;
+            if (r.state == Row::Playing && r.startedAt.isValid()) start = r.startedAt;
+            else start = plannedStart_.value(r.id);
+            if (!start.isValid()) continue;
+            return start.addMSecs(rowAirMs(r));
+        }
+        return now;
+    };
+    for (int guard = 0; guard < 64; ++guard) {
+        int j = -1;
+        for (int k = i; k < rows_.size(); ++k) {
+            const Row &r = rows_[k];
+            if (r.fixedAt.isValid() && r.fixedAt > now && !r.parked && (r.state == Row::Pending || r.state == Row::Cued)) { j = k; break; }
+        }
+        if (j < 0) break;                                   // nincs több fix pont: bárhová elfér
+        if (arriveAt(j).addMSecs(need) <= rows_[j].fixedAt) break;    // a fix pont előtt még elfér
+        // Nem fér el: a fix elem és a hozzá tartozó blokk (csoport, ráfektetett elemek) alá.
+        i = j + 1;
+        while (i < rows_.size() && ((rows_[j].groupId && rows_[i].groupId == rows_[j].groupId) || rows_[i].overlay)) ++i;
+        i = skipRequests(i);
+        if (moved) *moved = true;
     }
     return i;
 }
 
 bool MainWindow::queueRequest(const WebRequest &r)
 {
-    const int at = requestInsertIndex();
+    bool moved = false;
+    const int at = requestInsertIndex(db_->item(r.itemId), &moved);
     const int before = rows_.size();
     appendItems({r.itemId}, at, 0, {}, QStringLiteral("manual"));
     if (rows_.size() == before) return false;
@@ -149,6 +185,7 @@ bool MainWindow::queueRequest(const WebRequest &r)
     web_->ack(r.remoteId, QStringLiteral("queued"));
     refreshTable();
     updateWeb();
+    if (moved) say(TR("A kérés nem fér el a következő fix idejű elem előtt, ezért az alá került: %1").arg(rows_[idx].item.title), 9000);
     return true;
 }
 

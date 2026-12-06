@@ -137,7 +137,7 @@ for Icecast and a backup playout in one desktop application.
 
 ### Preparation
 
-- **Library** in SQLite with user-defined categories, import of files and whole folders, and an item editor
+- **Library** in SQLite with user-defined categories, import of files, whole folders and lists (CSV, TXT, M3U; e.g. from StationPlaylist), and an item editor
   for title, artist, album, year, category, cue-in, intro and outro markers (markers can be nudged from the keyboard:
   1–3 to pick, ← → with Shift/Alt for 1 s / 10 ms steps, times typed as 1:23.45).
 - **Library maintenance**: built-in filters with counts (no intro, not played for 90 days, never played, missing file,

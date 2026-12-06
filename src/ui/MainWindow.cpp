@@ -137,6 +137,29 @@ private:
 };
 } // namespace
 
+// A playlist-nézet választó gombjainak ikonja (normál: sorok, tömör: vékony sorok, kártya: lekerekített kártyák).
+static QIcon viewIcon(int kind)
+{
+    QPixmap pm(32, 32);
+    pm.fill(Qt::transparent);
+    pm.setDevicePixelRatio(2.0);
+    QPainter p(&pm);
+    p.setRenderHint(QPainter::Antialiasing, true);
+    p.setPen(QPen(theme::c("#c9ced6"), 1.3));
+    p.setBrush(Qt::NoBrush);
+    if (kind == 0) {
+        p.drawRect(QRectF(1.5, 2.5, 13, 3.5));
+        p.drawRect(QRectF(1.5, 7, 13, 3.5));
+        p.drawRect(QRectF(1.5, 11.5, 13, 3));
+    } else if (kind == 1) {
+        for (int k = 0; k < 5; ++k) p.drawLine(QPointF(2, 2.5 + k * 3), QPointF(14, 2.5 + k * 3));
+    } else {
+        p.drawRoundedRect(QRectF(1.5, 1.5, 13, 5.5), 1.5, 1.5);
+        p.drawRoundedRect(QRectF(1.5, 9, 13, 5.5), 1.5, 1.5);
+    }
+    return QIcon(pm);
+}
+
 static QFrame *makePanel()
 {
     auto *f = new QFrame;
@@ -1010,6 +1033,36 @@ QWidget *MainWindow::buildPlaylistPanel()
     vtBtn->setObjectName("quickVtButton");
     connect(vtBtn, &QPushButton::clicked, this, [this] { openQuickVt(); });
     h->addWidget(title);
+    // Nézetváltó: normál, tömör, kártya (a választás megmarad).
+    playlistView_ = std::clamp(db_->setting("playlist_view", "0").toInt(), 0, 2);
+    {
+        auto *grp = new QWidget;
+        auto *gl = new QHBoxLayout(grp);
+        gl->setContentsMargins(0, 0, 0, 0);
+        gl->setSpacing(0);
+        const QString names[3] = {TR("Normál"), TR("Tömör"), TR("Kártya")};
+        const QString tips[3] = {TR("Normál nézet: kezdési idő, típusikon, hossz, állapot"),
+                                 TR("Tömör nézet: egysoros, kb. kétszer annyi elem látszik"),
+                                 TR("Kártya nézet: nagy cím, színsáv, idősáv; messziről is jól olvasható")};
+        for (int k = 0; k < 3; ++k) {
+            auto *b = new QPushButton;
+            b->setCheckable(true);
+            b->setChecked(k == playlistView_);
+            b->setFocusPolicy(Qt::NoFocus);
+            b->setFixedSize(30, 26);
+            b->setIcon(viewIcon(k));
+            b->setIconSize(QSize(16, 16));
+            b->setToolTip(tips[k]);
+            b->setAccessibleName(TR("Playlist-nézet: %1").arg(names[k]));
+            theme::rawCss(b);
+            b->setStyleSheet(QStringLiteral("QPushButton { padding: 0; border: 1px solid #30353e; background: #121418; margin-left: %1px; }"
+                                            "QPushButton:checked { background: #3a2c10; border: 1px solid #f5a524; }").arg(k ? -1 : 0));
+            connect(b, &QPushButton::clicked, this, [this, k] { setPlaylistView(k); });
+            viewBtn_[k] = b;
+            gl->addWidget(b);
+        }
+        h->addWidget(grp);
+    }
     h->addStretch(1);
     h->addWidget(home);
     h->addWidget(vtBtn);
@@ -2190,6 +2243,246 @@ void MainWindow::paintPlaylistRow(QPainter *p, const QStyleOptionViewItem &opt, 
         stripe = purple;
         status = TR("RÁFEKTETVE");
         statusColor = theme::c("#ddd2ff");
+    }
+    if (playlistView_ != 0) {
+        // Tömör (egysoros) és kártya nézet: ugyanazok az állapotszínek és jelzések, más elrendezéssel.
+        const QString startTxt = i < startText_.size() ? startText_[i] : QString();
+        const bool compact = playlistView_ == 1;
+        const bool ovlIndent = row.overlay && (ovlActive || dim);
+        const bool canExpand = nextPlayableAfter(i) >= 0;
+        const QColor sub = theme::c("#c3c8d0");
+        // az elem melletti jelzések (IDŐZÍTÉS, FIX, KÉRÉS, ...), mint a normál nézetben
+        QStringList chips;
+        QVector<QColor> chipColors;
+        if (row.timed) { chips << TR("IDŐZÍTÉS"); chipColors << theme::c("#5cb0ff"); }
+        if (row.fixedAt.isValid()) { chips << QStringLiteral("FIX"); chipColors << theme::amber; }
+        if (requestEntries_.contains(row.id)) { chips << TR("KÉRÉS"); chipColors << theme::c("#4cc38a"); }
+        if (eter::isStreamUrl(row.item.path.toStdString())) { chips << TR("ÉLŐ STREAM"); chipColors << theme::c("#3fd0b5"); }
+        for (const FixInfo &f : fixes_)
+            if (f.rowId == row.id && std::llabs(f.diffMs) >= 5000) {
+                chips << (f.diffMs > 0 ? QStringLiteral("−") : QStringLiteral("+")) + mmss(std::llabs(f.diffMs));
+                chipColors << (f.diffMs > 0 ? theme::c("#e5484d") : theme::amber);
+            }
+        if (vtFrom_.contains(row.id)) { chips << QStringLiteral("VT"); chipColors << theme::c("#f472b6"); }
+        const bool mixOffRow = mixOff_.contains(row.id);
+        if (customFrom_.contains(row.id)) { chips << QStringLiteral("MIX"); chipColors << theme::c("#9aa3af"); }
+        if (row.overlay && !ovlActive && !dim) { chips << TR("RÁF"); chipColors << purple; }
+        // az átmenet jelzése (↝ intróra, egymás után, ...)
+        QString transNote;
+        {
+            const ClockTrans t = effTrans(row);
+            if (!row.overlay && !t.isAuto())
+                transNote = t.in == QLatin1String("cut") ? TR("kiúsztat")
+                          : t.in == QLatin1String("outro") ? TR("a végére")
+                          : t.in == QLatin1String("after") || t.out == QLatin1String("after") ? TR("egymás után")
+                          : t.out == QLatin1String("intro") ? QStringLiteral("↝ ") + TR("intróra") : QString();
+        }
+        if (!transNote.isEmpty()) { chips << transNote; chipColors << theme::c("#4a78a8"); }
+        // haladás és hátralévő idő
+        double progress = -1;
+        QString remain;
+        if (row.state == Row::Playing && row.overlayVoice >= 0) {
+            auto &src = const_cast<eter::Engine &>(engine_).source(static_cast<eter::Engine::Channel>(eter::Engine::Ovl1 + row.overlayVoice));
+            const qint64 dur = src.duration(), pos = src.position();
+            if (dur > 0) { progress = std::clamp(double(pos) / double(dur), 0.0, 1.0); remain = QStringLiteral("−") + mmss((dur - pos) * 1000 / eter::kRate); }
+        } else if (row.state == Row::Playing && row.player >= 0) {
+            const PlayerWidget *pw = players_[row.player];
+            const qint64 dur = pw->duration(), pos = pw->position();
+            if (dur > 0) { progress = std::clamp(double(pos) / double(dur), 0.0, 1.0); remain = QStringLiteral("−") + mmss((dur - pos) * 1000 / eter::kRate); }
+        }
+        const QString lenTxt = row.frames > 0 ? theme::formatTime(row.frames) : QStringLiteral("?");
+        auto drawChips = [&](int &right, int cy, int boxH) {
+            p->setFont(monoSmall);
+            for (int c = 0; c < chips.size(); ++c) {
+                const int w = QFontMetrics(monoSmall).horizontalAdvance(chips[c]) + 12;
+                const QRect box(right - w, cy - boxH / 2, w, boxH);
+                const bool off = mixOffRow && chips[c] == QLatin1String("MIX");
+                p->fillRect(box, off ? mixColor(panel, theme::c("#4a5160"), 0.5) : mixColor(panel, chipColors[c], 0.55));
+                p->setPen(off ? theme::c("#8a93a0") : theme::c(QColor(Qt::white)));
+                p->drawText(box, Qt::AlignCenter, chips[c]);
+                if (off) p->drawLine(box.left() + 4, box.center().y(), box.right() - 4, box.center().y());
+                right -= w + 4;
+            }
+        };
+        if (dim) p->setOpacity(0.55);
+        if (compact) {
+            p->fillRect(r, bg);
+            int x = r.left();
+            if (member) { p->fillRect(QRect(x, r.top(), 3, r.height()), theme::c("#8a93a0")); x += 8; }
+            if (ovlIndent) { p->fillRect(QRect(x + 3, r.top(), 2, r.height()), mixColor(panel, purple, 0.7)); x += 12; }
+            p->fillRect(QRect(x, r.top(), 4, r.height()), stripe);
+            p->fillRect(QRect(r.left(), r.bottom(), r.width(), 1), line);
+            x += 12;
+            QFont m12 = mono;
+            m12.setPixelSize(12);
+            p->setFont(m12);
+            p->setPen(theme::c("#e8eaed"));
+            p->drawText(QRect(x, r.top(), 64, r.height()), Qt::AlignLeft | Qt::AlignVCenter, startTxt);
+            x += 68;
+            p->fillRect(QRect(x, r.center().y() - 4, 8, 8), cat);
+            x += 14;
+            int right = r.right() - 4;
+            if (canExpand) {
+                p->setFont(sansBold);
+                p->setPen(row.id == expandedRowId_ ? theme::c(QColor(Qt::white)) : theme::c("#9aa3af"));
+                p->drawText(QRect(right - 18, r.top(), 18, r.height()), Qt::AlignCenter, row.id == expandedRowId_ ? QStringLiteral("▾") : QStringLiteral("▸"));
+                right -= 20;
+            }
+            p->setFont(m12);
+            p->setPen(theme::c(QColor(Qt::white)));
+            p->drawText(QRect(right - 44, r.top(), 44, r.height()), Qt::AlignRight | Qt::AlignVCenter, remain.isEmpty() ? lenTxt : remain);
+            right -= 52;
+            if (!status.isEmpty()) {
+                QFont st = small;
+                st.setPixelSize(11);
+                st.setWeight(QFont::DemiBold);
+                p->setFont(st);
+                p->setPen(statusColor);
+                const int w = QFontMetrics(st).horizontalAdvance(status) + 4;
+                p->drawText(QRect(right - w, r.top(), w, r.height()), Qt::AlignRight | Qt::AlignVCenter, status);
+                right -= w + 10;
+            }
+            drawChips(right, r.center().y(), 14);
+            const int tw = std::max(40, right - 8 - x);
+            QFont tf = sansBold;
+            tf.setPixelSize(13);
+            const QString title = QFontMetrics(tf).elidedText(row.item.title, Qt::ElideRight, tw);
+            p->setFont(tf);
+            p->setPen(theme::c("#f3f4f6"));
+            p->drawText(QRect(x, r.top(), tw, r.height()), Qt::AlignLeft | Qt::AlignVCenter, title);
+            const int tl = QFontMetrics(tf).horizontalAdvance(title);
+            if (!row.item.artist.isEmpty() && tw - tl > 40) {
+                p->setFont(sans);
+                p->setPen(sub);
+                p->drawText(QRect(x + tl + 6, r.top(), tw - tl - 6, r.height()), Qt::AlignLeft | Qt::AlignVCenter,
+                            QFontMetrics(sans).elidedText(QStringLiteral("– ") + row.item.artist, Qt::ElideRight, tw - tl - 6));
+            }
+            if (progress >= 0) {
+                p->fillRect(QRect(r.left(), r.bottom() - 2, r.width(), 2), QColor(0, 0, 0, 90));
+                p->fillRect(QRect(r.left(), r.bottom() - 2, int(r.width() * progress), 2), theme::c(QColor(Qt::white)));
+            }
+            if (selected) {
+                p->setOpacity(1.0);
+                p->fillRect(r, theme::c(QColor(255, 255, 255, 26)));
+                p->setPen(theme::c(QColor(255, 255, 255, 170)));
+                p->setBrush(Qt::NoBrush);
+                p->drawRect(r.adjusted(0, 0, -1, -1));
+            }
+            p->restore();
+            return;
+        }
+        // Kártya: balra idősáv a kezdési idővel, jobbra a lekerekített kártya.
+        p->fillRect(r, panel);
+        const bool playing = row.state == Row::Playing;
+        const bool standby = row.state == Row::Cued && standbyPlayer() == row.player;
+        const QColor railColor = playing ? theme::amber : row.fixedAt.isValid() ? theme::amber : theme::c("#30353e");
+        p->fillRect(QRect(r.left() + 8, r.top(), 2, r.height()), railColor);
+        p->setFont(mono);
+        p->setPen(playing || row.fixedAt.isValid() ? theme::amberSoft : theme::c("#e8eaed"));
+        p->drawText(QRect(r.left() + 16, r.top() + 8, 70, 18), Qt::AlignLeft | Qt::AlignVCenter, startTxt);
+        const QString railNote = playing ? TR("most") : standby ? TR("következő") : row.fixedAt.isValid() ? QStringLiteral("FIX") : QString();
+        if (!railNote.isEmpty()) {
+            p->setFont(monoSmall);
+            p->setPen(theme::c("#8d96a3"));
+            p->drawText(QRect(r.left() + 16, r.top() + 26, 70, 14), Qt::AlignLeft | Qt::AlignVCenter, railNote);
+        }
+        const int indent = (member ? 14 : 0) + (ovlIndent ? 14 : 0);
+        const QRect card(r.left() + 84 + indent, r.top() + 4, r.width() - 84 - indent - 8, r.height() - 8);
+        p->setRenderHint(QPainter::Antialiasing, true);
+        QPainterPath path;
+        path.addRoundedRect(card, 6, 6);
+        p->save();
+        p->setClipPath(path);
+        p->fillRect(card, bg);
+        p->fillRect(QRect(card.left(), card.top(), 6, card.height()), stripe);
+        if (progress >= 0) {
+            p->fillRect(QRect(card.left(), card.bottom() - 4, card.width(), 5), QColor(0, 0, 0, 90));
+            p->fillRect(QRect(card.left(), card.bottom() - 4, int(card.width() * progress), 5), theme::amber);
+        }
+        p->restore();
+        if (playing) {
+            p->setPen(QPen(QColor(245, 165, 36, 150), 1));
+            p->setBrush(Qt::NoBrush);
+            p->drawPath(path);
+        }
+        // jobb oszlop: hossz (adásban: hátralévő idő) és az állapot jelvénye
+        QFont lenFont("IBM Plex Mono");
+        lenFont.setPixelSize(22);
+        lenFont.setWeight(QFont::DemiBold);
+        p->setFont(lenFont);
+        p->setPen(theme::c(QColor(Qt::white)));
+        p->drawText(QRect(card.right() - 124, card.top() + 8, 110, 28), Qt::AlignRight | Qt::AlignVCenter, lenTxt);
+        int pillW = 0;
+        if (!status.isEmpty() || !remain.isEmpty()) {
+            QFont st = small;
+            st.setPixelSize(11);
+            st.setWeight(QFont::DemiBold);
+            const QString txt = status.isEmpty() ? remain : (remain.isEmpty() || !playing) ? status : status + QStringLiteral("  ") + remain;
+            pillW = QFontMetrics(st).horizontalAdvance(txt) + 16;
+            const QRect pill(card.right() - 14 - pillW, card.top() + 40, pillW, 18);
+            p->setPen(Qt::NoPen);
+            p->setBrush(playing ? theme::amber : standby ? theme::blue : QColor(0, 0, 0, 90));
+            p->drawRoundedRect(pill, 9, 9);
+            p->setBrush(Qt::NoBrush);
+            p->setFont(st);
+            p->setPen(playing ? theme::c("#17120a") : standby ? theme::c("#07121f") : statusColor);
+            p->drawText(pill, Qt::AlignCenter, txt);
+        }
+        p->setRenderHint(QPainter::Antialiasing, false);
+        int rightEdge = card.right() - 14 - std::max(pillW, 110) - 8;
+        // cím, előadó, kategória (és a tempó / hangnem)
+        const int tx = card.left() + 20;
+        const int tw = std::max(60, rightEdge - tx);
+        QFont tf = sansBold;
+        tf.setPixelSize(17);
+        p->setFont(tf);
+        p->setPen(theme::c("#f6f7f9"));
+        p->drawText(QRect(tx, card.top() + 9, tw, 24), Qt::AlignLeft | Qt::AlignVCenter, QFontMetrics(tf).elidedText(row.item.title, Qt::ElideRight, tw));
+        QFont af = sans;
+        af.setPixelSize(13);
+        p->setFont(af);
+        p->setPen(theme::c("#b4bcc8"));
+        p->drawText(QRect(tx, card.top() + 33, tw, 18), Qt::AlignLeft | Qt::AlignVCenter, QFontMetrics(af).elidedText(row.item.artist, Qt::ElideRight, tw));
+        p->setRenderHint(QPainter::Antialiasing, true);
+        p->setPen(Qt::NoPen);
+        p->setBrush(cat);
+        p->drawRoundedRect(QRectF(tx, card.top() + 56, 8, 8), 2, 2);
+        p->setBrush(Qt::NoBrush);
+        p->setRenderHint(QPainter::Antialiasing, false);
+        QFont cf = sans;
+        cf.setPixelSize(11);
+        p->setFont(cf);
+        p->setPen(theme::c("#aab2be"));
+        QString meta = row.item.categoryName;
+        if (row.item.kind == QLatin1String("music")) {
+            QStringList flow;
+            if (row.item.bpm > 0) flow << QString::number(row.item.bpm, 'f', 0);
+            if (mkey::valid(row.item.musicKey)) flow << mkey::display(row.item.musicKey);
+            if (row.item.vocal) flow << vocal::letter(row.item.vocal);
+            if (!flow.isEmpty()) meta += QStringLiteral("  ·  ") + (flowIssue_.contains(row.id) ? QStringLiteral("⚠ ") : QString()) + flow.join(QStringLiteral(" · "));
+        }
+        const int metaW = std::max(40, tw - 14);
+        p->drawText(QRect(tx + 14, card.top() + 54, metaW, 14), Qt::AlignLeft | Qt::AlignVCenter, QFontMetrics(cf).elidedText(meta, Qt::ElideRight, metaW));
+        // jelzések a kártya alsó sorában, a jobb oszlop mellett
+        int chipRight = rightEdge;
+        drawChips(chipRight, card.top() + 62, 16);
+        if (canExpand) {
+            p->setFont(sansBold);
+            p->setPen(row.id == expandedRowId_ ? theme::c(QColor(Qt::white)) : theme::c("#9aa3af"));
+            p->drawText(QRect(card.right() - 24, card.top() + 56, 20, 16), Qt::AlignCenter, row.id == expandedRowId_ ? QStringLiteral("▾") : QStringLiteral("▸"));
+        }
+        if (selected) {
+            p->setOpacity(1.0);
+            p->setPen(Qt::NoPen);
+            p->setBrush(theme::c(QColor(255, 255, 255, 26)));
+            p->setRenderHint(QPainter::Antialiasing, true);
+            p->drawPath(path);
+            p->setBrush(Qt::NoBrush);
+            p->setPen(QPen(theme::c(QColor(255, 255, 255, 190)), 2));
+            p->drawRoundedRect(QRectF(card).adjusted(1, 1, -1, -1), 5, 5);
+        }
+        p->restore();
+        return;
     }
     if (dim) p->setOpacity(0.55);
     p->fillRect(r, bg);
@@ -4465,6 +4758,46 @@ void MainWindow::updateFlowIssues()
     }
 }
 
+// A sorok magassága a playlist-nézet szerint: 0 normál, 1 tömör (egysoros), 2 kártya.
+int MainWindow::playlistRowHeight(ViewRow::Kind kind) const
+{
+    switch (kind) {
+    case ViewRow::Item: return playlistView_ == 1 ? 28 : playlistView_ == 2 ? 84 : 48;
+    case ViewRow::Header: return playlistView_ == 1 ? 30 : playlistView_ == 2 ? 56 : 36;
+    case ViewRow::Hour: return playlistView_ == 1 ? 22 : playlistView_ == 2 ? 28 : 24;
+    case ViewRow::Note: return playlistView_ == 1 ? 22 : playlistView_ == 2 ? 34 : 26;
+    case ViewRow::Wave: break;
+    }
+    return 150;
+}
+
+void MainWindow::applyRowHeights()
+{
+    for (int v = 0; v < view_.size() && v < table_->rowCount(); ++v) {
+        const int h = playlistRowHeight(view_[v].kind);
+        if (table_->rowHeight(v) != h) table_->setRowHeight(v, h);
+    }
+}
+
+// Nézetváltás: a lista nem töltődik újra, csak a sormagasságok és a rajzolás változnak (a kijelölés megmarad).
+void MainWindow::setPlaylistView(int view)
+{
+    view = std::clamp(view, 0, 2);
+    for (int k = 0; k < 3; ++k)
+        if (viewBtn_[k]) {
+            QSignalBlocker b(viewBtn_[k]);
+            viewBtn_[k]->setChecked(k == view);
+        }
+    if (view == playlistView_) return;
+    playlistView_ = view;
+    if (db_->setting("playlist_view", "0").toInt() != view) db_->setSetting("playlist_view", QString::number(view));
+    const int keep = selectedRowId();
+    applyRowHeights();
+    table_->viewport()->update();
+    if (keep >= 0) selectRowId(keep);
+    followPlaying();
+}
+
 void MainWindow::refreshTable()
 {
     sweepParked();
@@ -4478,11 +4811,7 @@ void MainWindow::refreshTable()
     updateFlowIssues();
     rebuildView();
     table_->setRowCount(view_.size());
-    for (int v = 0; v < view_.size(); ++v) {
-        const int h = view_[v].kind == ViewRow::Item ? 48 : view_[v].kind == ViewRow::Header ? 36
-                      : view_[v].kind == ViewRow::Hour ? 24 : view_[v].kind == ViewRow::Note ? 26 : 150;
-        if (table_->rowHeight(v) != h) table_->setRowHeight(v, h);
-    }
+    applyRowHeights();
     // Melyik sorból visz egyedi mix (és voice track) a következőbe.
     customFrom_.clear();
     vtFrom_.clear();

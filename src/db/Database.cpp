@@ -778,6 +778,16 @@ void Database::setItemMarkers(int id, qint64 cueInMs, qint64 introMs, qint64 out
     run(q);
 }
 
+void Database::setItemLastPlayed(int id, qint64 unixSecs)
+{
+    if (unixSecs <= 0) return;
+    QSqlQuery q;
+    q.prepare("UPDATE items SET last_played_at = MAX(COALESCE(last_played_at, 0), ?) WHERE id = ?");
+    q.addBindValue(unixSecs);
+    q.addBindValue(id);
+    run(q);
+}
+
 bool Database::deleteItem(int id, QString *err)
 {
     QSqlQuery q;

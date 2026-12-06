@@ -3,6 +3,7 @@
 #include <atomic>
 #include <memory>
 #include "db/Database.h"
+#include "core/ListImport.h"
 
 #include <QAbstractTableModel>
 #include <QDialog>
@@ -110,7 +111,7 @@ public:
     using Done = std::function<void(const QVector<int> &itemIds)>;
 
     explicit LibraryPanel(Database *db, QWidget *parent = nullptr);
-    ~LibraryPanel() override { if (tempoCancel_) tempoCancel_->store(true); }
+    ~LibraryPanel() override { if (tempoCancel_) tempoCancel_->store(true); if (trimCancel_) trimCancel_->store(true); }
     void setFooter(QWidget *footer);
     QVector<int> selectedItemIds() const;
     void selectItems(const QVector<int> &ids);   // a megadott elemek kijelölése (szükség esetén a szűrő törlésével)
@@ -121,6 +122,8 @@ public:
     void chooseFolder();
     // Fájlok és mappák beolvasása; kategóriát az importáló ablakban kell választani.
     void importPaths(const QStringList &paths, Done done = {});
+    void chooseList();                                   // Importálás → Lista (CSV, TXT, M3U)…
+    void importList(const QVector<listimp::Record> &records, bool updateExisting);
     void openCategories();
     void editStream(int itemId);          // élő stream felvétele (0) vagy módosítása
     void setView(int view);               // 0: hangtár, 1: lejátszott elemek
@@ -142,6 +145,8 @@ signals:
 protected:
     bool eventFilter(QObject *, QEvent *) override;
 
+public:
+    void trimSilence(const QVector<int> &ids);   // csend levágása a kijelölt elemeken (háttérben)
 private:
     void reloadCategories();
     void contextMenu(const QPoint &pos);
@@ -150,6 +155,7 @@ private:
     void editDayparts(const QVector<int> &ids);
     void estimateTempo(const QVector<int> &ids, bool key = false);
     std::shared_ptr<std::atomic<bool>> tempoCancel_;
+    std::shared_ptr<std::atomic<bool>> trimCancel_;
 
     // Hangtár-karbantartás (LibraryTools.cpp): szűrők, mentett keresések, tömeges műveletek, duplikátumok.
     QWidget *makeFilterButton();

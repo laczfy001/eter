@@ -147,6 +147,7 @@ public:
                                                  QString(r.timed ? QStringLiteral(" IDŐZ") : QString()) + (r.parked ? QStringLiteral(" ~") : QString()));
         return out;
     }
+    int requestIndexForTest(int itemId, bool *moved) const { return requestInsertIndex(db_->item(itemId), moved); }
     QString startTimesForTest() const { return startText_.mid(0, 9).join(' '); }
     QString playersForTest();
     void reconcileForTest() { reconcile(); }
@@ -534,7 +535,13 @@ private:
     QSet<int> customFrom_, vtFrom_;       // azok a sorok, amelyekből egyedi mix (illetve voice track) visz a következőbe
 public:
     void paintPlaylistRow(QPainter *p, const QStyleOptionViewItem &opt, int v) const;
+    int playlistView() const { return playlistView_; }
+    void setPlaylistView(int view);               // 0: normál, 1: tömör, 2: kártya
 private:
+    int playlistView_ = 0;
+    QPushButton *viewBtn_[3] = {nullptr, nullptr, nullptr};
+    int playlistRowHeight(ViewRow::Kind kind) const;
+    void applyRowHeights();
     MixEditorPage *mixPage_ = nullptr;
     PlaylistEditorPage *plPage_ = nullptr;
     CartwallPanel *cartPanel_ = nullptr;
@@ -649,7 +656,7 @@ public:
     bool adjustAcceptable(qint64 diffMs) const;        // a tűrésen belül van-e
     void applyAdjust(int fixRowId, const AdjustPlan &plan);
     QVector<Item> fillPool(int fixRowId, int categoryId, const QSet<int> &avoidItems = {}) const;   // beszúrható számok
-    bool gapFillOne(int fixRowId, qint64 gapMs);       // hiány: egy szám, amely kitölti (kicsit túllóghat)
+    bool gapFillOne(int fixRowId, qint64 gapMs, qint64 *left = nullptr, const QSet<int> &avoid = {}, int *picked = nullptr);       // hiány: egy szám, amely kitölti (kicsit túllóghat)
     QHash<int, QDateTime> plannedStart_;               // a várakozó sorok becsült kezdése
     int defaultFillCategory(int fixRowId) const;
     void openFixDialog();
@@ -756,7 +763,7 @@ private:
     void updateWeb();
     void onWebRequests(const QVector<std::pair<int, int>> &remoteAndItem);
     bool queueRequest(const WebRequest &r);
-    int requestInsertIndex() const;
+    int requestInsertIndex(const Item &item, bool *moved = nullptr) const;
     void checkRequests();
     void updateRequestsButton();
     void refreshRequestsDialog();

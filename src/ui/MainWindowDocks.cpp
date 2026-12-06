@@ -452,6 +452,17 @@ void MainWindow::fillPanelsMenu(QMenu *m)
             }
         });
     }
+    m->addSeparator();
+    {
+        QMenu *pv = m->addMenu(TR("Playlist-nézet"));
+        const QString names[3] = {TR("Normál"), TR("Tömör"), TR("Kártya")};
+        for (int k = 0; k < 3; ++k) {
+            QAction *a = pv->addAction(names[k]);
+            a->setCheckable(true);
+            a->setChecked(playlistView() == k);
+            connect(a, &QAction::triggered, this, [this, k] { setPlaylistView(k); });
+        }
+    }
     if (!docking_) return;
     m->addSeparator();
     QAction *lh = m->addAction(TR("Elrendezés"));

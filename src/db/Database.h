@@ -294,6 +294,7 @@ public:
     int acceptAutoIntros(const QVector<int> &ids);        // a javaslatok elfogadása, ahol még nincs intró; hány lett
     // introMs: 0 = nincs; outroMs (az outro kezdete, vagyis a mix pont): 0 = automatikus.
     void setItemMarkers(int id, qint64 cueInMs, qint64 introMs, qint64 outroMs);
+    void setItemLastPlayed(int id, qint64 unixSecs);      // csak előre viszi (átköltözéskor a régi rendszer adata)
     bool deleteItem(int id, QString *err = nullptr);
     // Duplikátumok összevonása: a removeIds elemek minden hivatkozása a keepId-re kerül, utána törlődnek a hangtárból
     // (a fájlok maradnak). Hány elemet vont össze.

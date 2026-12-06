@@ -1,5 +1,59 @@
 # Changelog
 
+## 0.51.2
+- **Gap fill between back-to-back fixed items** (GitHub report): with a clock made of fixed items only (for example a
+  station ID every 15 minutes) and *Fill before fixed points* on, the list was filled only in the last moment – after
+  the previous fixed item had started the gap before the next one was noticed, plus a 3 second wait, so there could be
+  about 2 seconds of silence. Now the gap before a *following* fixed point is filled while the previous fixed item is
+  still waiting (from 3 minutes before), and one round puts in as many tracks as the gap needs (up to 8) instead of one
+  per minute.
+
+## 0.51.1
+- **Web song requests no longer get cut off by a fixed-time item** (GitHub report). A request added directly to the
+  playlist used to go right after the item on air, even when it could not finish before the next fixed-time item – the
+  fixed item then cut it off halfway. Now the request goes there only if it fits completely before the next fixed point;
+  otherwise it is placed below that fixed item (and its block), and if it does not fit before the following fixed point
+  either, below that one, and so on (so it may end up in a later hour). Requests already waiting stay in order, and
+  a status-line message tells when a request was moved down.
+
+## 0.51.0
+- **Import the library from a list (CSV, TXT, M3U)** – for moving over from another system such as StationPlaylist
+  (GitHub request). *Library → Import → List (CSV, TXT, M3U)…* opens a window with a preview and a drop-down above
+  every column to say what it means (file path, artist, title, album, year, category, start point, intro end, mix
+  point, length, BPM, key, energy, vocal, last played). Columns are recognised by their header names (including the
+  StationPlaylist export: *Filename, Cue, Intro, Segue, Gender, Energy, Last Scheduled …*), the delimiter and encoding
+  are detected, and the mapping is remembered for the next list with the same header. A **path replacement**
+  (e.g. `D:\MP3-DATA` → your music folder) turns the old system's paths into local ones. Times may be seconds,
+  milliseconds or `m:ss`; for StationPlaylist lists *Intro is a length from the cue* is ticked automatically
+  (intro end = Cue + Intro) and a Segue at the very end of the track is ignored. M3U/M3U8 and plain text lists
+  (one path per line, `#EXTINF` titles) are accepted too. New files go through the normal import (tags, length), then
+  the list's markers, tempo, key, energy, vocal type and last-played time are applied; items already in the library are
+  skipped or updated, as chosen. Files that do not exist on this computer are not imported and are listed at the end.
+
+## 0.50.0
+- **Selectable playlist view** (GitHub request): three small buttons at the left of the Playlist panel's button row
+  (and *Windows → Playlist view*) switch between **Normal** (as before), **Compact** (one 28 px line per item, about
+  twice as many items visible) and **Cards** (a rounded card per item: colour bar, large title, artist, category,
+  tempo/key, large length, a status badge, a progress bar on the item on air, and a time rail with the start time on
+  the left; the item on air is marked *now*, the one waiting *next*). All three show the same states and badges
+  (FIX, timed, request, MIX, VT, ↝ over intro, missing file …); selection, drag and drop, the right-click menu and
+  expanding an item work the same. Switching does not reload the list, and the choice is remembered. The remote
+  editor's playlist keeps its table for now.
+
+## 0.49.0
+- **Trim silence from the Library right-click menu** (GitHub request): *Trim silence* (also for a multi-selection) does
+  what the item editor's *Trim silence* button does, for many items at once: the start point moves to the first sound
+  (by the cue-in threshold in Settings → Mix) and, for non-music items (jingles, station IDs …), the outro moves to the
+  audible end, so the next item starts right after it and no silent tail is played. It runs in the background with
+  progress in the status line, skips streams, and asks first when several items are selected, because their existing
+  start point and outro are overwritten (a start point that would fall after an existing intro end is left alone).
+
+## 0.48.1
+- **The remote editor window no longer comes out larger than the screen** (reported on an Intel MacBook): the window
+  started at a fixed 1440 × 900 and could not be made smaller than about 1780 px wide, because the Mix editor part
+  needs ~1190 px by itself. The window now starts at a size that fits the screen (minus the menu bar and the Dock),
+  and the Mix editor part scrolls sideways on a narrow screen instead of forcing the window wider.
+
 ## 0.48.0
 - **macOS on Intel** (GitHub request): the release now also has `Eter-…-macos-x86_64.dmg` for Intel Macs, next to
   `macos-arm64.dmg`. `scripts/build_macos.sh` builds for the architecture of the Mac it runs on (`uname -m`) and names

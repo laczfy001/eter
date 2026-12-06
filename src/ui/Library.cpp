@@ -2,6 +2,7 @@
 #include "ui/TransOutEdit.h"
 #include "Widgets.h"
 #include "Library.h"
+#include "ListImportDialog.h"
 #include "core/SmartMixConfig.h"
 #include "net/ArtistInfo.h"
 #include "core/MusicKey.h"
@@ -443,6 +444,7 @@ LibraryPanel::LibraryPanel(Database *db, QWidget *parent) : QFrame(parent), db_(
     auto *menu = new QMenu(importBtn);
     menu->addAction(TR("Fájlok…"), this, &LibraryPanel::chooseFiles);
     menu->addAction(TR("Mappa…"), this, &LibraryPanel::chooseFolder);
+    menu->addAction(TR("Lista (CSV, TXT, M3U)…"), this, &LibraryPanel::chooseList);
     menu->addSeparator();
     menu->addAction(TR("Élő stream…"), this, [this] { editStream(0); });
     importBtn->setMenu(menu);
@@ -754,6 +756,8 @@ void LibraryPanel::contextMenu(const QPoint &pos)
                    [this, ids] { estimateTempo(ids); });
     menu.addAction(ids.size() == 1 ? TR("Hangnem becslése") : TR("Hangnem becslése (%1 elem)").arg(ids.size()), this,
                    [this, ids] { estimateTempo(ids, true); });
+    menu.addAction(ids.size() == 1 ? TR("Csend levágása") : TR("Csend levágása (%1 elem)").arg(ids.size()), this,
+                   [this, ids] { trimSilence(ids); });
     {
         QMenu *vm = menu.addMenu(ids.size() == 1 ? TR("Ének beállítása") : TR("Ének beállítása (%1 elem)").arg(ids.size()));
         for (int v : {vocal::Male, vocal::Female, vocal::Group, vocal::Mixed, vocal::Instrumental})
@@ -838,6 +842,92 @@ void LibraryPanel::chooseFolder()
         importPaths(dirs);
     });
     showNonModal(dlg);
+}
+
+void LibraryPanel::chooseList()
+{
+    auto *dlg = new ListImportDialog(db_, window());
+    dlg->setAttribute(Qt::WA_DeleteOnClose);
+    connect(dlg, &ListImportDialog::importRequested, this, &LibraryPanel::importList);
+    showNonModal(dlg);
+    QMetaObject::invokeMethod(dlg, [dlg] { dlg->browseForList(); }, Qt::QueuedConnection);
+}
+
+// A lista adatainak hangtárba írása: az új fájlokat az ismert importálás veszi fel (címke, hossz), utána kerülnek rájuk a
+// listából a jelölőpontok és a többi adat. A hiányzó fájlokról jelentés készül.
+void LibraryPanel::importList(const QVector<listimp::Record> &records, bool updateExisting)
+{
+    const QHash<QString, int> known = db_->itemPathIds();
+    QStringList toImport, missing;
+    QVector<listimp::Record> work;
+    int skipped = 0;
+    QSet<QString> queued;
+    for (const listimp::Record &r : records) {
+        const bool inDb = known.contains(r.path);
+        if (inDb && !updateExisting) { ++skipped; continue; }
+        if (!inDb && !eter::isStreamUrl(r.path.toStdString()) && !QFileInfo::exists(r.path)) { missing << r.path; continue; }
+        work << r;
+        if (!inDb && !queued.contains(r.path)) { queued.insert(r.path); toImport << r.path; }
+    }
+    auto apply = [this, work, missing, skipped, known](const QVector<int> &) {
+        const QVector<Category> cats = db_->itemCategories();
+        int updated = 0, added = 0;
+        db_->beginBatch();
+        for (const listimp::Record &r : work) {
+            const int id = db_->itemIdByPath(r.path);
+            if (!id) { continue; }
+            known.contains(r.path) ? ++updated : ++added;
+            const Item it = db_->item(id);
+            QString album;
+            int year = 0;
+            db_->itemExtra(id, &album, &year);
+            int cat = it.categoryId;
+            if (!r.category.isEmpty())
+                for (const Category &c : cats)
+                    if (c.name.compare(r.category, Qt::CaseInsensitive) == 0) cat = c.id;
+            const QString title = r.title.isEmpty() ? it.title : r.title, artist = r.artist.isEmpty() ? it.artist : r.artist;
+            if (cat != it.categoryId || title != it.title || artist != it.artist || (!r.album.isEmpty() && r.album != album) ||
+                (r.year > 0 && r.year != year))
+                db_->updateItemDetails(id, cat, title, artist, r.album.isEmpty() ? album : r.album, r.year > 0 ? r.year : year);
+            // Jelölőpontok: a lista értékei (ms a fájl elejétől); ami nincs az adatban, marad.
+            const qint64 dur = it.durationMs;
+            qint64 cue = r.cueMs >= 0 ? r.cueMs : it.cueInMs;
+            qint64 intro = r.introMs > 0 ? r.introMs : it.introMs;
+            qint64 mix = r.mixMs > 0 ? r.mixMs : it.userMixOutMs;
+            // A StationPlaylist a szám végére állított Segue-t is kiírja: az nem mix pont.
+            if (r.mixMs > 0 && dur > 0 && r.mixMs >= dur - 500) mix = it.userMixOutMs;
+            if (dur > 0) {
+                if (cue >= dur) cue = 0;
+                if (intro >= dur) intro = it.introMs;
+            }
+            if (intro > 0 && intro <= cue) intro = 0;
+            if (mix > 0 && mix <= cue) mix = it.userMixOutMs;
+            if (cue != it.cueInMs || intro != it.introMs || mix != it.userMixOutMs) db_->setItemMarkers(id, cue, intro, mix);
+            if (r.energy > 0 || r.bpm > 0)
+                db_->setItemFlow({id}, r.energy > 0 ? r.energy : it.energy, r.bpm > 0 ? r.bpm : it.bpm, it.dayparts);
+            if (r.key > 0) db_->setItemKey({id}, r.key);
+            if (r.vocal > 0) db_->setItemVocal({id}, r.vocal);
+            if (r.lastPlayed > 0) db_->setItemLastPlayed(id, r.lastPlayed);
+        }
+        db_->endBatch();
+        db_->notifyItemsChanged();
+        QStringList parts{TR("Lista importálva: %1 új, %2 frissített elem").arg(added).arg(updated)};
+        if (skipped) parts << TR("%1 már szerepelt (kihagyva)").arg(skipped);
+        if (!missing.isEmpty()) parts << TR("%1 fájl hiányzik").arg(missing.size());
+        emit message(parts.join(QStringLiteral(" · ")));
+        if (!missing.isEmpty()) {
+            auto *box = new QMessageBox(QMessageBox::Warning, TR("Hiányzó fájlok"),
+                                        TR("%1 fájlt nem találtunk ezen a gépen, ezeket nem importáltuk. Ellenőrizd az útvonal-cserét.")
+                                            .arg(missing.size()),
+                                        QMessageBox::Ok, window());
+            box->setDetailedText(missing.mid(0, 500).join(QLatin1Char('\n')) +
+                                 (missing.size() > 500 ? QStringLiteral("\n") + TR("… és még %1").arg(missing.size() - 500) : QString()));
+            box->setAttribute(Qt::WA_DeleteOnClose);
+            box->open();
+        }
+    };
+    if (toImport.isEmpty()) apply({});
+    else importPaths(toImport, apply);
 }
 
 void LibraryPanel::importPaths(const QStringList &paths, Done done)
@@ -1596,6 +1686,77 @@ void LibraryPanel::estimateTempo(const QVector<int> &ids, bool key)
                     else
                         emit self->message(n == total ? TR("Tempó becslése kész: %1 / %2 elemnél sikerült.").arg(ok).arg(total)
                                                       : TR("Tempó becslése: %1 / %2…").arg(n).arg(total));
+                }
+            }, Qt::QueuedConnection);
+        }
+    }).detach();
+}
+
+// Csend levágása a kijelölt elemeken, ugyanúgy, mint az elemszerkesztő gombja: a kezdőpont az első hangra kerül; nem zenei
+// elemnél (jingle, station ID …) az outro a hallható végére, hogy a következő elem rögtön utána induljon.
+void LibraryPanel::trimSilence(const QVector<int> &ids)
+{
+    if (ids.isEmpty()) return;
+    if (ids.size() > 1 &&
+        QMessageBox::question(this, TR("Csend levágása"),
+                              TR("Levágod a csendet a kijelölt %1 elemen? A kezdőpont az első hangra kerül; nem zenei elemnél az outro a "
+                                 "hallható végére. Az elemek meglévő kezdőpontja és outro-ja felülíródik.").arg(ids.size()),
+                              QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes)
+        return;
+    struct Work { int id; QString path; qint64 durMs; };
+    QVector<Work> work;
+    for (int id : ids) {
+        const Item it = db_->item(id);
+        if (!it.id || eter::isStreamUrl(it.path.toStdString())) continue;
+        work.push_back({id, it.path, it.durationMs});
+    }
+    if (work.isEmpty()) return;
+    const double thr = db_->setting("auto_cue_threshold_db", "-45").toDouble();
+    if (!trimCancel_) trimCancel_ = std::make_shared<std::atomic<bool>>(false);   // csak a panel megszűnésekor áll le
+    const auto cancel = trimCancel_;
+    QPointer<LibraryPanel> self(this);
+    emit message(TR("Csend levágása: %1 elem…").arg(work.size()));
+    struct Tally { int changed = 0, failed = 0; };
+    auto tally = std::make_shared<Tally>();   // csak a főszálon változik (a sorba tett hívásokban)
+    std::thread([self, work, cancel, thr, tally] {
+        for (int i = 0; i < work.size(); ++i) {
+            if (cancel->load()) return;
+            const int bins = int(std::clamp<qint64>(work[i].durMs / 25, 2000, 40000));
+            std::vector<float> peaks;
+            int64_t total = 0;
+            const bool ok = eter::scanPeaks(work[i].path.toStdString(), bins, peaks, total, *cancel);
+            if (cancel->load()) return;
+            qint64 first = -1, last = -1;
+            const qint64 dur = total * 1000 / eter::kRate;
+            if (ok && !peaks.empty() && dur > 0) {
+                const float lim = float(std::pow(10.0, thr / 20.0));
+                const int n = int(peaks.size());
+                for (int k = 0; k < n; ++k)
+                    if (peaks[k] >= lim) { first = qint64(k) * dur / n; break; }
+                for (int k = n - 1; k >= 0; --k)
+                    if (peaks[k] >= lim) { last = std::min<qint64>(dur, qint64(k + 1) * dur / n); break; }
+            }
+            const int id = work[i].id, idx = i + 1, count = int(work.size());
+            QMetaObject::invokeMethod(qApp, [self, tally, id, first, last, dur, idx, count] {
+                if (!self) return;
+                if (first < 0) {
+                    ++tally->failed;   // nem olvasható, vagy végig csend
+                } else {
+                    const Item it = self->db_->item(id);
+                    const bool music = it.kind.isEmpty() || it.kind == QLatin1String("music");
+                    qint64 cue = it.cueInMs, outro = it.userMixOutMs;
+                    // Az elemszerkesztő szabályai: az intro vége a kezdőpont után, az outro mindkettő után kell legyen.
+                    if (!(it.introMs > 0 && it.introMs <= first)) cue = first;
+                    if (!music && last > std::max(cue, it.introMs) && last < dur) outro = last;
+                    if (cue != it.cueInMs || outro != it.userMixOutMs) {
+                        self->db_->setItemMarkers(id, cue, it.introMs, outro);
+                        ++tally->changed;
+                    }
+                }
+                if (idx == count || idx % 20 == 0) {
+                    self->db_->notifyItemsChanged();
+                    emit self->message(idx == count ? TR("Csend levágása kész: %1 elem módosult, %2 elemnél nem sikerült (nem olvasható vagy csendes).").arg(tally->changed).arg(tally->failed)
+                                                    : TR("Csend levágása: %1 / %2…").arg(idx).arg(count));
                 }
             }, Qt::QueuedConnection);
         }
