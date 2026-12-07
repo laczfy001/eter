@@ -17,6 +17,7 @@
 #include <QLineEdit>
 #include <QPushButton>
 #include <QRadioButton>
+#include <QCheckBox>
 #include <QSettings>
 #include <QStandardPaths>
 #include <QStyle>
@@ -105,6 +106,17 @@ QuickVtDialog::QuickVtDialog(Database *db, Engine *engine, bool hasSelection, QW
     const int savedPlace = std::clamp(QSettings().value("quickvt/place", 0).toInt(), 0, 3);
     placeBtn_[savedPlace]->setChecked(true);
     setHasSelection(hasSelection);
+
+    // Egyszer használatos felvétel: az első lejátszás után törlődik (a fájl és a hangtári elem is). Csak playlistbe tett felvételnél.
+    deleteAfter_ = new QCheckBox(TR("Törlés az első lejátszás után"));
+    deleteAfter_->setToolTip(TR("A felvétel (a fájl és a hangtári elem) törlődik, miután egyszer lejátszódott, és már nincs a playlistben. "
+                                "Ha csak a hangtárba mented, megmarad."));
+    deleteAfter_->setChecked(QSettings().value("quickvt/deleteAfter", false).toBool());
+    root->addSpacing(2);
+    root->addWidget(deleteAfter_);
+    connect(deleteAfter_, &QCheckBox::toggled, this, [](bool on) { QSettings().setValue("quickvt/deleteAfter", on); });
+    connect(place_, &QButtonGroup::idClicked, this, [this](int id) { deleteAfter_->setEnabled(id != LibraryOnly); });
+    deleteAfter_->setEnabled(savedPlace != LibraryOnly);
 
     root->addStretch(1);
     auto *buttons = new QHBoxLayout;
@@ -284,6 +296,11 @@ void QuickVtDialog::save()
     }
     db_->notifyItemsChanged();
     takePath_.clear();                                // már a hangtáré, bezáráskor nem törlődik
+    if (deleteAfter_->isChecked() && place_->checkedId() != LibraryOnly) {
+        QStringList temp = QSettings().value("quickvt/temp").toStringList();
+        temp << QString::number(id);
+        QSettings().setValue("quickvt/temp", temp);
+    }
     take_.clear();
     emit saved(id, place_->checkedId());
     accept();

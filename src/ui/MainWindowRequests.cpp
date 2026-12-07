@@ -16,6 +16,10 @@
 #include <QStyle>
 
 #include <QDateTime>
+#include <QFile>
+#include <QSettings>
+#include <QStandardPaths>
+#include "core/ErrorLog.h"
 #include <QDialog>
 #include <QHBoxLayout>
 #include <QHeaderView>
@@ -57,6 +61,7 @@ void MainWindow::initWeb()
     connect(requestTimer_, &QTimer::timeout, this, [this] {
         checkRequests();
         updateWeb();
+        if (++tempVtTick_ % 5 == 0) cleanupTempVoiceTracks();
     });
     requestTimer_->start();
     configureWeb();
@@ -126,11 +131,27 @@ int MainWindow::requestInsertIndex(const Item &item, bool *moved) const
         }
         return i;
     };
+    // A zenén kívüli elemeket (jingle, azonosító, reklám…) átugorjuk: a kérés nem kerülhet közéjük, és nem tolhatja hátrébb őket
+    // (például a fix elem után közvetlenül következő jinglet). Fix idejű sort nem ugrunk át.
+    auto hopNonMusic = [this, &skipRequests](int i) {
+        for (;;) {
+            const int before = i;
+            while (i < rows_.size()) {
+                const Row &r = rows_[i];
+                const bool music = r.item.kind.isEmpty() || r.item.kind == QLatin1String("music");
+                if (music || r.fixedAt.isValid() || r.parked || r.overlay || requestEntries_.contains(r.id)) break;
+                if (r.state != Row::Pending && r.state != Row::Cued) break;
+                ++i;
+            }
+            i = skipRequests(i);
+            if (i == before) return i;
+        }
+    };
     int i = firstMovable();
     // A most szóló blokk végéig (egy reklámblokk ne szakadjon ketté).
     if (i > 0)
         while (i < rows_.size() && rows_[i - 1].groupId && rows_[i].groupId == rows_[i - 1].groupId) ++i;
-    i = skipRequests(i);
+    i = hopNonMusic(skipRequests(i));
 
     const QDateTime now = eter::now();
     const qint64 need = item.mixOutMs > 0 ? item.mixOutMs : std::max<qint64>(0, item.durationMs - item.cueInMs);
@@ -160,7 +181,7 @@ int MainWindow::requestInsertIndex(const Item &item, bool *moved) const
         // Nem fér el: a fix elem és a hozzá tartozó blokk (csoport, ráfektetett elemek) alá.
         i = j + 1;
         while (i < rows_.size() && ((rows_[j].groupId && rows_[i].groupId == rows_[j].groupId) || rows_[i].overlay)) ++i;
-        i = skipRequests(i);
+        i = hopNonMusic(skipRequests(i));
         if (moved) *moved = true;
     }
     return i;
@@ -402,4 +423,46 @@ void MainWindow::refreshRequestsDialog()
 void MainWindow::injectRequestsForTest(const QVector<std::pair<int, int>> &remoteAndItem)
 {
     onWebRequests(remoteAndItem);
+}
+
+// Az „Törlés az első lejátszás után” jelölésű gyors voice trackek (QuickVtDialog): ha már lejátszódott, és sehol nem vár
+// vagy szól, a playlistekből, a hangtárból és a lemezről is törlődik. Lejátszatlan vagy még sorban álló elemhez nem nyúl.
+void MainWindow::cleanupTempVoiceTracks()
+{
+    QStringList temp = QSettings().value("quickvt/temp").toStringList();
+    if (temp.isEmpty()) return;
+    const QString vtDir = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + QStringLiteral("/eter/voicetracks/");
+    QStringList left;
+    bool changed = false;
+    for (const QString &s : temp) {
+        const int id = s.toInt();
+        const Item it = id > 0 ? db_->item(id) : Item();
+        if (!it.id) { changed = true; continue; }                    // már nincs a hangtárban
+        bool open = false, played = it.lastPlayedAt > 0;
+        for (const Row &r : rows_) {
+            if (r.item.id != id) continue;
+            if (r.state == Row::Played) played = true;
+            else if (r.state != Row::Skipped && r.state != Row::Failed) open = true;
+        }
+        if (!played || open || db_->openEntriesForItem(id) > 0) { left << s; continue; }
+        // A lejátszott sorok a playlistből is kikerülnek (a hangtári elem törléséhez nem hivatkozhat rá sor).
+        QVector<int> gone;
+        for (const Row &r : rows_)
+            if (r.item.id == id) gone << r.id;
+        if (!gone.isEmpty()) {
+            autoRemoving_ = true;
+            removeRows(gone);
+            autoRemoving_ = false;
+        }
+        db_->deleteDoneEntriesForItem(id);
+        QString err;
+        if (!db_->deleteItem(id, &err)) { left << s; continue; }
+        if (it.path.startsWith(vtDir)) QFile::remove(it.path);       // csak a saját felvétel-mappából törlünk fájlt
+        elog::info(QStringLiteral("Voice track"), QStringLiteral("Egyszer használatos gyors voice track törölve: „%1”").arg(it.title));
+        changed = true;
+    }
+    if (left.size() != temp.size() || changed) {
+        QSettings().setValue("quickvt/temp", left);
+        db_->notifyItemsChanged();
+    }
 }

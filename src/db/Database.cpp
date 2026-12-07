@@ -1333,6 +1333,22 @@ void Database::deleteEntry(int entryId)
     run(q);
 }
 
+int Database::openEntriesForItem(int itemId)
+{
+    QSqlQuery q;
+    q.prepare("SELECT COUNT(*) FROM playlist_entries WHERE item_id = ? AND status IN ('pending','playing')");
+    q.addBindValue(itemId);
+    return q.exec() && q.next() ? q.value(0).toInt() : 0;
+}
+
+void Database::deleteDoneEntriesForItem(int itemId)
+{
+    QSqlQuery q;
+    q.prepare("DELETE FROM playlist_entries WHERE item_id = ? AND status IN ('played','skipped')");
+    q.addBindValue(itemId);
+    run(q);
+}
+
 void Database::saveOrder(const QVector<QPair<int, int>> &rows)
 {
     // Két menetben, hogy az (óra, pozíció) egyediség közben se sérüljön.

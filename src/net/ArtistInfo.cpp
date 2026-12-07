@@ -286,18 +286,21 @@ void ArtistInfoService::request(const QString &artistField, bool front, bool for
     enqueue(j, front);
 }
 
+// Online adatot (MusicBrainz, Wikipédia, TheAudioDB) csak zenei elemhez kérünk: a jingle, azonosító, reklám stb. nem előadó.
+static bool wantsOnline(const Item &it) { return it.kind.isEmpty() || it.kind == QLatin1String("music"); }
+
 void ArtistInfoService::requestItems(const QVector<int> &itemIds, bool force)
 {
     if (settings_.mbEnabled) {
         const QSet<int> want(itemIds.begin(), itemIds.end());
         for (const Item &it : db_->items())
-            if (want.contains(it.id)) mbEnqueue(it.id, it.artist, it.title, it.durationMs, false, force);
+            if (want.contains(it.id) && wantsOnline(it)) mbEnqueue(it.id, it.artist, it.title, it.durationMs, false, force);
     }
     if (!settings_.enabled) return;
     const QSet<int> want(itemIds.begin(), itemIds.end());
     const QHash<int, QPair<QString, int>> ay = settings_.premium() ? db_->albumYears() : QHash<int, QPair<QString, int>>();
     for (const Item &it : db_->items()) {
-        if (!want.contains(it.id)) continue;
+        if (!want.contains(it.id) || !wantsOnline(it)) continue;
         request(it.artist, false, force);
         // Saját kulccsal a szám albuma és éve is, ha valamelyik még üres.
         if (settings_.premium() && !it.artist.trimmed().isEmpty()) {
@@ -319,7 +322,7 @@ void ArtistInfoService::requestForPlayer(int itemId)
 {
     if (!anyEnabled() || settings_.mode == Manual) return;
     const Item it = db_->item(itemId);
-    if (!it.id) return;
+    if (!it.id || !wantsOnline(it)) return;
     if (settings_.mbEnabled) mbEnqueue(it.id, it.artist, it.title, it.durationMs, true, false);
     if (settings_.enabled) request(it.artist, true, false);
 }
@@ -328,7 +331,7 @@ void ArtistInfoService::requestForInfo(int itemId, bool force)
 {
     if (!anyEnabled()) return;
     const Item it = db_->item(itemId);
-    if (!it.id) return;
+    if (!it.id || !wantsOnline(it)) return;
     if (settings_.mbEnabled) mbEnqueue(it.id, it.artist, it.title, it.durationMs, true, force);
     if (settings_.enabled) request(it.artist, true, force);
 }

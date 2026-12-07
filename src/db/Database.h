@@ -392,6 +392,8 @@ public:
     void setEntryStatus(int entryId, const QString &status);
     void setEntryParked(int entryId, bool parked);   // kihagyva, de a helyén marad
     void deleteEntry(int entryId);
+    int openEntriesForItem(int itemId);          // hány playlist-sor vár még erre az elemre vagy szól éppen (nem lejátszott, nem kihagyott)
+    void deleteDoneEntriesForItem(int itemId);   // az elem lejátszott és kihagyott sorai a playlistekből
     void saveOrder(const QVector<QPair<int, int>> &entryAndPlaylist);
     QVector<Entry> pendingEntries();
     bool itemInPlaylist(int itemId);

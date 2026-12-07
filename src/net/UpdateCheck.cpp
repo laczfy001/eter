@@ -16,10 +16,12 @@
 
 namespace {
 
-QString apiUrl()
+// A lekérdezés forrásai sorban: az eter.co.hu kiadás-fájlja (a weboldal „Releases” része ugyanezt a kiadást mutatja), majd tartalékként
+// a GitHub. ETER_UPDATE_URL: fejlesztéshez (helyi tesztszerver); a kiadások listája, mint a GitHub /releases válasza.
+QStringList sourceUrls()
 {
-    // ETER_UPDATE_URL: fejlesztéshez (helyi tesztszerver); a kiadások listája, mint a GitHub /releases válasza.
-    return qEnvironmentVariable("ETER_UPDATE_URL", QStringLiteral("https://api.github.com/repos/laczfy001/eter/releases?per_page=15"));
+    if (qEnvironmentVariableIsSet("ETER_UPDATE_URL")) return {qEnvironmentVariable("ETER_UPDATE_URL")};
+    return {QStringLiteral("https://eter.co.hu/latest.json"), QStringLiteral("https://api.github.com/repos/laczfy001/eter/releases?per_page=15")};
 }
 
 QString stripV(QString tag)
@@ -35,7 +37,7 @@ UpdateCheck::UpdateCheck(QObject *parent) : QObject(parent), net_(new QNetworkAc
 {
     timer_->setInterval(60 * 60 * 1000);
     connect(timer_, &QTimer::timeout, this, [this] {
-        if (enabled() && (!lastCheck().isValid() || lastCheck().secsTo(QDateTime::currentDateTime()) >= 23 * 3600)) checkNow(false);
+        if (enabled() && (!lastCheck().isValid() || lastCheck().secsTo(QDateTime::currentDateTime()) >= intervalSecs())) checkNow(false);
     });
 }
 
@@ -46,6 +48,18 @@ void UpdateCheck::setIncludePrereleases(bool on) { QSettings().setValue("update/
 QString UpdateCheck::skippedVersion() { return QSettings().value("update/skip").toString(); }
 void UpdateCheck::setSkippedVersion(const QString &v) { QSettings().setValue("update/skip", v); }
 QDateTime UpdateCheck::lastCheck() { return QSettings().value("update/lastCheck").toDateTime(); }
+QString UpdateCheck::interval()
+{
+    const QString v = QSettings().value("update/interval", "daily").toString();
+    return v == QLatin1String("hourly") || v == QLatin1String("weekly") ? v : QStringLiteral("daily");
+}
+void UpdateCheck::setInterval(const QString &v) { QSettings().setValue("update/interval", v); }
+qint64 UpdateCheck::intervalSecs()
+{
+    // Kis tartalék, hogy az óránkénti időzítő ne csússzon át egy teljes órával.
+    const QString v = interval();
+    return v == QLatin1String("hourly") ? 55 * 60 : v == QLatin1String("weekly") ? 7 * 24 * 3600 - 3600 : 23 * 3600;
+}
 
 bool UpdateCheck::newer(const QString &a, const QString &b)
 {
@@ -71,24 +85,36 @@ void UpdateCheck::checkNow(bool manual)
 {
     if (busy_) return;
     busy_ = true;
-    QNetworkRequest rq{QUrl(apiUrl())};
+    fetch(sourceUrls(), 0, manual);
+}
+
+void UpdateCheck::fetch(const QStringList &urls, int index, bool manual)
+{
+    QNetworkRequest rq{QUrl(urls.value(index))};
     rq.setHeader(QNetworkRequest::UserAgentHeader,
-                 QStringLiteral("Eter/%1 ( https://github.com/laczfy001/eter )").arg(QCoreApplication::applicationVersion()));
-    rq.setRawHeader("Accept", "application/vnd.github+json");
+                 QStringLiteral("Eter/%1 ( https://eter.co.hu )").arg(QCoreApplication::applicationVersion()));
+    rq.setRawHeader("Accept", "application/json");
     rq.setTransferTimeout(15000);
     QNetworkReply *reply = net_->get(rq);
-    connect(reply, &QNetworkReply::finished, this, [this, reply, manual] {
+    connect(reply, &QNetworkReply::finished, this, [this, reply, manual, urls, index] {
         reply->deleteLater();
-        busy_ = false;
         const int code = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-        if (reply->error() != QNetworkReply::NoError || code != 200) {
+        const QByteArray body = reply->readAll();
+        const QJsonDocument parsed = QJsonDocument::fromJson(body);
+        const bool good = reply->error() == QNetworkReply::NoError && code == 200 && (parsed.isArray() || parsed.isObject());
+        if (!good && index + 1 < urls.size()) {                 // a weboldal nem elérhető: következő forrás (GitHub)
+            fetch(urls, index + 1, manual);
+            return;
+        }
+        busy_ = false;
+        if (!good) {
             const QString why = code > 0 ? QStringLiteral("HTTP %1").arg(code) : reply->errorString();
             if (!manual) elog::info(QStringLiteral("Frissítés"), TR("A frissítés keresése most nem sikerült (%1).").arg(why));
             emit checked(false, TR("A keresés nem sikerült: %1").arg(why));
             return;
         }
         QSettings().setValue("update/lastCheck", QDateTime::currentDateTime());
-        const QJsonDocument doc = QJsonDocument::fromJson(reply->readAll());
+        const QJsonDocument doc = parsed;
         QJsonArray list = doc.array();
         if (doc.isObject()) list = QJsonArray{doc.object()};       // a /releases/latest válasza is jó
         const bool pre = includePrereleases();

@@ -2889,5 +2889,15 @@
  "A playlist betűmérete (alapértelmezett: 13 px). A sorok magassága a mérettel együtt változik, mindhárom nézetben.": "Playlist font size (default 13 px). Row heights scale with it, in all three views.",
  "BETŰMÉRET": "FONT SIZE",
  "A program szövegeinek mérete (menük, gombok, listák, lejátszók). Azonnal érvényesül; a playlist betűje külön is állítható fent.": "Size of the program's text (menus, buttons, lists, players). Applies immediately; the playlist font can also be set separately above.",
- "Betűméret": "Font size"
+ "Betűméret": "Font size",
+ "Nem zenei elemhez nincs online előadói adat.": "No online artist data for non-music items.",
+ "óránként": "hourly",
+ "naponta": "daily",
+ "hetente": "weekly",
+ "Keresés gyakorisága:": "Check frequency:",
+ "Új verzió keresése (indításkor és a megadott időközönként)": "Check for a new version (at start-up and at the chosen interval)",
+ "Csak a kiadás adatait kérdezi le az eter.co.hu weboldalról (tartalékként a GitHubtól), mást nem küld. Nem tölt le és nem telepít magától: új verziónál az állapotsorban jelez, és a letöltés a böngészőben nyílik meg.": "It only asks the eter.co.hu website (GitHub as a fallback) for the release details and sends nothing else. It never downloads or installs anything by itself: when there is a new version it shows a notice in the status bar, and the download opens in your browser.",
+ "Új verzió érhető el: %1. Kattints a részletekért és a letöltésért.": "A new version is available: %1. Click for details and the download.",
+ "Törlés az első lejátszás után": "Delete after it has played once",
+ "A felvétel (a fájl és a hangtári elem) törlődik, miután egyszer lejátszódott, és már nincs a playlistben. Ha csak a hangtárba mented, megmarad.": "The recording (the file and the library item) is deleted once it has played and is no longer in the playlist. If you only save it to the library, it is kept."
 }

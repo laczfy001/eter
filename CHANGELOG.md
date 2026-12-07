@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.55.0
+- **Quick voice tracks can delete themselves after playing** (roadmap): new checkbox "Delete after it has played once" in the
+  quick voice track window (only when the recording goes into the playlist). Once it has played and is no longer waiting in any
+  playlist, the recording is removed: the file in the voice track folder, the library item and its played playlist rows.
+  A recording that has not played yet, or still waits in the playlist, is never touched. Saving to the library only keeps it.
+
+## 0.54.1
+- The "new version available" notice moved from the status bar to the top tab row, right next to the STREAM indicator (short pill: arrow and version number; details in the tooltip).
+
+## 0.54.0
+- **Update check from the website, with a configurable interval.** The program now looks for new versions on eter.co.hu
+  (`latest.json`, which carries the release shown in the website's Releases section), falling back to GitHub if the site
+  is not reachable. New setting (Settings > General and sound > Updates): check hourly, daily (default) or weekly.
+  `scripts/update_site_release.py` writes `site/latest.json` for each release.
+
+## 0.53.2
+- **Info panel and artist lookups only for music** (GitHub report): jingles, station IDs, ads and other non-music items are no longer
+  looked up on MusicBrainz, Wikipedia or TheAudioDB (neither automatically, nor from the library menu, the player or the info panel).
+  The info panel shows a short note for them instead of "loading".
+
+## 0.53.1
+- **Web requests no longer push a jingle back** (GitHub report): a request is now placed after any non-music items (jingles, IDs, ads)
+  that follow the playing item or a fixed-time item, instead of in front of them, so a jingle that the clock put right after
+  a fixed item stays where it was scheduled. Fixed-time rows are never hopped over.
+
 ## 0.53.0
 - README: link to the project website (eter.co.hu) at the top.
 - New setting (Settings > Appearance > Font size, 11-22 px): the text size of the whole program (menus, buttons, lists, players), applied immediately without restart. The playlist keeps its own separate font setting. The existing "Interface size" (whole-UI zoom) is unchanged.

@@ -3314,6 +3314,7 @@ int main(int argc, char **argv)
         const QDateTime tp = t0.addSecs(17 * 60);               // a fix időpontok ugyanabba az órába essenek
         const int pl = db.playlistFor(tp.date(), tp.time().hour(), &key);
         auto off = [&t0](int s) { const QTime t = t0.addSecs(s).time(); return t.minute() * 60 + t.second(); };
+        if (qEnvironmentVariableIsSet("ETER_REQFIT_JINGLE")) db.addEntry(pl, add(jingles, "J0", 8), QStringLiteral("manual"));   // nem fix jingle elöl: a kérés mögé kerül
         db.addEntry(pl, s1, QStringLiteral("manual"));
         db.addEntry(pl, s2, QStringLiteral("manual"));
         db.addEntry(pl, f1, QStringLiteral("manual"), off(9 * 60));
@@ -3329,6 +3330,44 @@ int main(int argc, char **argv)
                 const int at = window.requestIndexForTest(id, &moved);
                 std::printf("kérés %d → index %d, áthelyezve: %d\n", id, at, moved);
             }
+            QApplication::exit(0);
+        });
+        return app.exec();
+    }
+    if (qEnvironmentVariableIsSet("ETER_TEMPVT_TEST")) {
+        // Fejlesztéshez: az egyszer használatos gyors voice track törlése lejátszás után. A: lejátszott, megjelölt → törlődik
+        // (fájl, hangtári elem, playlist-sor); B: megjelölt, de még vár a playlistben → marad; C: lejátszott, de nincs megjelölve → marad.
+        const QString dir = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + QStringLiteral("/eter/voicetracks");
+        QDir().mkpath(dir);
+        const int cat = db.voiceTrackCategory();
+        auto add = [&](const QString &name) {
+            Item it;
+            it.categoryId = cat;
+            it.path = dir + "/" + name + ".wav";
+            QFile f(it.path);
+            f.open(QIODevice::WriteOnly);
+            f.write("x");
+            it.title = name;
+            it.durationMs = 3000;
+            return db.addItem(it);
+        };
+        const int a = add("A"), b = add("B"), c = add("C");
+        int key = 0;
+        const int pl = db.playlistFor(eter::now().date(), eter::now().time().hour(), &key);
+        const int ea = db.addEntry(pl, a, QStringLiteral("manual")).id;
+        db.addEntry(pl, b, QStringLiteral("manual"));
+        const int ec = db.addEntry(pl, c, QStringLiteral("manual")).id;
+        db.setEntryStatus(ea, "played");
+        db.setEntryStatus(ec, "played");
+        db.setItemLastPlayed(a, QDateTime::currentSecsSinceEpoch());
+        db.setItemLastPlayed(c, QDateTime::currentSecsSinceEpoch());
+        QSettings().setValue("quickvt/temp", QStringList{QString::number(a), QString::number(b)});
+        window.reloadPlaylistForTest();
+        QTimer::singleShot(1500, &window, [&window, &db, a, b, c, dir] {
+            window.cleanupTempVoiceTracksForTest();
+            for (auto [n, id] : {std::pair{"A", a}, std::pair{"B", b}, std::pair{"C", c}})
+                std::printf("%s: elem=%d fájl=%d\n", n, db.item(id).id ? 1 : 0, QFile::exists(dir + "/" + n + ".wav") ? 1 : 0);
+            std::printf("lista: %s\n", qPrintable(QSettings().value("quickvt/temp").toStringList().join(",")));
             QApplication::exit(0);
         });
         return app.exec();

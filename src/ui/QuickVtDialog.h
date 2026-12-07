@@ -56,6 +56,7 @@ private:
     MeterWidget *meter_;
     QRadioButton *placeBtn_[4];
     QButtonGroup *place_;
+    class QCheckBox *deleteAfter_ = nullptr;
     QTimer *tick_;
     QElapsedTimer clock_;
     bool recording_ = false, playing_ = false;

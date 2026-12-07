@@ -1,0 +1,10 @@
+{
+ "tag_name": "v0.55.0",
+ "name": "Éter 0.55.0",
+ "prerelease": false,
+ "draft": false,
+ "published_at": "2026-12-07T06:07:34Z",
+ "html_url": "https://github.com/laczfy001/eter/releases/tag/v0.55.0",
+ "body": "- **Quick voice tracks can delete themselves after playing** (roadmap): new checkbox \"Delete after it has played once\" in the\n  quick voice track window (only when the recording goes into the playlist). Once it has played and is no longer waiting in any\n  playlist, the recording is removed: the file in the voice track folder, the library item and its played playlist rows.\n  A recording that has not played yet, or still waits in the playlist, is never touched. Saving to the library only keeps it.",
+ "assets": []
+}

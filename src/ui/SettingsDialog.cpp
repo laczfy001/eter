@@ -273,7 +273,7 @@ SettingsDialog::SettingsDialog(MainWindow *main) : QDialog(main), main_(main)
         auto *cap = new QLabel(TR("FRISSÍTÉSEK"));
         cap->setObjectName("caption");
         root->addWidget(cap);
-        auto *upd = new QCheckBox(TR("Új verzió keresése a GitHubon (indításkor és naponta egyszer)"));
+        auto *upd = new QCheckBox(TR("Új verzió keresése (indításkor és a megadott időközönként)"));
         upd->setObjectName("updateEnabled");
         upd->setChecked(UpdateCheck::enabled());
         root->addWidget(upd);
@@ -284,6 +284,19 @@ SettingsDialog::SettingsDialog(MainWindow *main) : QDialog(main), main_(main)
         preRow->addWidget(pre);
         preRow->addStretch(1);
         root->addLayout(preRow);
+        auto *ivRow = new QHBoxLayout;
+        ivRow->setContentsMargins(26, 0, 0, 0);
+        auto *iv = new QComboBox;
+        iv->setObjectName("updateInterval");
+        iv->addItem(TR("óránként"), QStringLiteral("hourly"));
+        iv->addItem(TR("naponta"), QStringLiteral("daily"));
+        iv->addItem(TR("hetente"), QStringLiteral("weekly"));
+        iv->setCurrentIndex(std::max(0, iv->findData(UpdateCheck::interval())));
+        connect(iv, &QComboBox::activated, this, [iv] { UpdateCheck::setInterval(iv->currentData().toString()); });
+        ivRow->addWidget(new QLabel(TR("Keresés gyakorisága:")));
+        ivRow->addWidget(iv);
+        ivRow->addStretch(1);
+        root->addLayout(ivRow);
         auto *nowRow = new QHBoxLayout;
         nowRow->setContentsMargins(26, 0, 0, 0);
         auto *checkNow = new QPushButton(TR("Keresés most"));
@@ -300,7 +313,7 @@ SettingsDialog::SettingsDialog(MainWindow *main) : QDialog(main), main_(main)
         skipped->setTextInteractionFlags(Qt::TextBrowserInteraction);
         auto showSkipped = [skipped] {
             const QString v = UpdateCheck::skippedVersion();
-            skipped->setText(TR("Csak a kiadás adatait kérdezi le a GitHubtól (github.com/laczfy001/eter), mást nem küld. Nem tölt "
+            skipped->setText(TR("Csak a kiadás adatait kérdezi le az eter.co.hu weboldalról (tartalékként a GitHubtól), mást nem küld. Nem tölt "
                                 "le és nem telepít magától: új verziónál az állapotsorban jelez, és a letöltés a böngészőben nyílik "
                                 "meg.")
                              + (v.isEmpty() ? QString() : QStringLiteral(" ") + TR("Elrejtett verzió: %1 (<a href='#'>újra mutasd</a>)").arg(v)));
@@ -321,6 +334,8 @@ SettingsDialog::SettingsDialog(MainWindow *main) : QDialog(main), main_(main)
         });
         pre->setEnabled(upd->isChecked());
         connect(pre, &QCheckBox::toggled, this, [](bool on) { UpdateCheck::setIncludePrereleases(on); });
+        iv->setEnabled(upd->isChecked());
+        connect(upd, &QCheckBox::toggled, iv, &QWidget::setEnabled);
         connect(checkNow, &QPushButton::clicked, this, [this, result, checkNow] {
             UpdateCheck *uc = main_->updateCheck();
             if (!uc) return;

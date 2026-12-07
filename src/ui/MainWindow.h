@@ -103,6 +103,7 @@ public:
     class CommandPalette *openCommandPalette();          // Ctrl+K
     class QuickVtDialog *openQuickVt();                  // Ctrl+R: gyors voice track
     void placeQuickVt(int itemId, int place);
+    void cleanupTempVoiceTracksForTest() { cleanupTempVoiceTracks(); }
     void showRight(int view);         // 0: hangtár, 1: lejátszott elemek, 2: cartwall
     // A főablak lapjainak (füleinek) elrejtése (Beállítások → Lapok)
     static QVector<std::pair<QString, QString>> tabList();
@@ -639,6 +640,8 @@ private:
     // Fix pontonként az automatikus igazítás állapota: hányszor igazított, mikor próbálta utoljára, és a fix pont
     // előtti sorok „lenyomata” – ha a playlist megváltozik (pl. kézzel törölnek belőle), azonnal újra megnézi.
     QHash<int, qint64> removedByHand_;   // elem → mikor vették ki kézzel a playlistből (a kitöltés ne tegye vissza)
+    void cleanupTempVoiceTracks();       // az egyszer használatos gyors voice trackek törlése lejátszás után
+    int tempVtTick_ = 0;
     bool autoRemoving_ = false;          // az automatikus igazítás töröl (nem kézi)
     struct AutoFixState { int applied = 0; qint64 lastTry = 0, lastGapTry = 0; size_t sig = 0; qint64 sigAt = 0; };
     QHash<int, AutoFixState> autoFixed_;

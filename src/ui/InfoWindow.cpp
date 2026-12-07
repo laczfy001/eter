@@ -468,6 +468,13 @@ QWidget *InfoWindow::buildContent(const Item &it)
     }
 
     // ---- Az előadó ----
+    // Nem zenei elemhez (jingle, azonosító, reklám…) nincs online adat, és nem is kérdezzük le.
+    if (!(it.kind.isEmpty() || it.kind == QLatin1String("music"))) {
+        state_ = QStringLiteral("data");
+        footer_->setText(TR("Nem zenei elemhez nincs online előadói adat."));
+        v->addStretch(1);
+        return w;
+    }
     const QString name = info_ ? info_->primaryName(it.artist) : QString();
     if (name.isEmpty() || !info_) {
         state_ = QStringLiteral("data");
