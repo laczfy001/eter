@@ -2,6 +2,7 @@
 #include "MainWindow.h"
 #include "CommandPalette.h"
 #include "QuickVtDialog.h"
+#include "audio/TalkRecorder.h"
 #include "TransOutEdit.h"
 #include "SettingsTransfer.h"
 #include "db/ServerSync.h"
@@ -212,6 +213,15 @@ MainWindow::MainWindow(Database *db, const QString &backendOverride, QWidget *pa
     elog::startupMark("MIDI");
     setupMic();
     setupUpdates();
+    // Beállítások automatikus mentése: indulás után kis idővel, majd tíz percenként megnézi, esedékes-e (a gyakoriságot a Beállítások adja).
+    {
+        auto *autosave = new QTimer(this);
+        autosave->setInterval(10 * 60 * 1000);
+        connect(autosave, &QTimer::timeout, this, [] { settingsx::autoSaveIfDue(); });
+        autosave->start();
+        QTimer::singleShot(45 * 1000, this, [] { settingsx::autoSaveIfDue(); });
+        QTimer::singleShot(1500, this, [this] { settingsx::offerRestoreAtStart(this); });
+    }
     // A „program indulásakor” bekapcsolt stream enkóderek – kicsit később, hogy a hang már menjen.
     updateStreamBadge();
     QTimer::singleShot(1500, this, [this] { streams_->autoStart(); });
@@ -301,6 +311,7 @@ MainWindow::MainWindow(Database *db, const QString &backendOverride, QWidget *pa
     nowPlaying_->configure(NowPlaying::loadConfig());
     initWeb();
     configureLogger();
+    configureTalk();
     analyzer_ = new LibraryAnalyzer(db_, this);
     if (qEnvironmentVariable("ETER_ANALYZE") == QLatin1String("0")) analyzer_->setPaused(true);
 
@@ -1375,6 +1386,7 @@ void MainWindow::buildMenus()
     tools->addSeparator();
     tools->addAction(TR("Beállítások exportálása…"), this, [this] { settingsx::exportDialog(this); });
     tools->addAction(TR("Beállítások importálása…"), this, [this] { settingsx::importDialog(this); });
+    tools->addAction(TR("Beállítások visszaállítása mentésből…"), this, [this] { settingsx::restoreDialog(this); });
     tools->addSeparator();
     addRemoteKillAction(tools);
     tools->addSeparator();
@@ -6295,7 +6307,7 @@ void MainWindow::configureLogger()
 // A program hangja (fő kimenet) a rögzítésnek és a streamnek kell; ha egyik sem kéri, a gyűjtése kikapcsol.
 void MainWindow::updateProgramTap()
 {
-    const bool want = (logger_ && logger_->config().enabled) || (streams_ && streams_->wantsProgram());
+    const bool want = (logger_ && logger_->config().enabled) || (talk_ && talk_->config().enabled) || (streams_ && streams_->wantsProgram());
     if (want != engine_.programTap()) engine_.setProgramTap(want);
 }
 
@@ -6361,12 +6373,21 @@ void MainWindow::pumpLogger()
     // A program hangja a rögzítésnek és a stream enkódereknek; a bemenetek csak a streamnek.
     const bool logging = logger_ && logger_->config().enabled;
     const bool streamProgram = streams_ && streams_->wantsProgram();
-    if (logging || streamProgram) {
+    const bool talking = talk_ && talk_->config().enabled;
+    if (logging || streamProgram || talking) {
+        // A beszédfelvétel feltétele: nincs zene, be van kapcsolva a mikrofon, vagy mindkettő.
+        bool gate = false;
+        if (talking) {
+            const auto trig = talk_->config().trigger;
+            const bool quiet = !musicPlaying();
+            gate = trig == TalkRecorder::NoMusic ? quiet : trig == TalkRecorder::MicOn ? micOn_ : (quiet && micOn_);
+        }
         if (tapBuf_.empty()) tapBuf_.resize(size_t(eter::kRate) * 2);   // 1 mp
         for (int guard = 0; guard < 20; ++guard) {
             const int n = engine_.readProgram(tapBuf_.data(), eter::kRate);
             if (n <= 0) break;
             if (logging) logger_->feed(tapBuf_.data(), n);
+            if (talking) talk_->feed(tapBuf_.data(), n, gate);
             if (streamProgram) streams_->feedProgram(tapBuf_.data(), n);
         }
     }
@@ -6391,6 +6412,38 @@ void MainWindow::pumpLogger()
                                                    : QStringLiteral("color: #ffb020; font-weight: 600;"));
         loggerStatus_->setToolTip(err.isEmpty() ? logger_->currentFile() : err);
     }
+}
+
+// Szól-e most zenei elem: egy lejátszó játszik, és a sor kategóriája zenei típusú (jingle, azonosító, reklám, voice track nem az).
+bool MainWindow::musicPlaying() const
+{
+    for (const Row &r : rows_)
+        if (r.state == Row::Playing && r.overlayVoice < 0 && (r.item.kind.isEmpty() || r.item.kind == QLatin1String("music"))) return true;
+    return false;
+}
+
+void MainWindow::configureTalk()
+{
+    if (!talk_) talk_ = std::make_unique<TalkRecorder>();
+    QSettings st;
+    TalkRecorder::Config c;
+    c.enabled = st.value("talk/enabled", false).toBool();                      // alapból kikapcsolva
+    c.trigger = static_cast<TalkRecorder::Trigger>(std::clamp(st.value("talk/trigger", 0).toInt(), 0, 2));
+    c.folder = st.value("talk/folder").toString();
+    if (c.folder.isEmpty()) c.folder = TalkRecorder::defaultFolder();
+    c.kbps = st.value("talk/kbps", 128).toInt();
+    c.keepDays = st.value("talk/days", 30).toInt();
+    talk_->configure(c);
+    updateProgramTap();
+}
+
+QString MainWindow::talkStatus() const
+{
+    if (!talk_ || !talk_->config().enabled) return TR("kikapcsolva");
+    const QString err = talk_->lastError();
+    if (!err.isEmpty()) return TR("hiba: %1").arg(err);
+    if (talk_->recording()) return TR("rögzít: %1").arg(QDir::toNativeSeparators(talk_->currentFile()));
+    return TR("vár a beszédre · %1 felvétel az indulás óta").arg(talk_->segmentsToday());
 }
 
 QString MainWindow::loggerStatus() const

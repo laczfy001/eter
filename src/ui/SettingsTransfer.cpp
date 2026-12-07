@@ -15,6 +15,10 @@
 #include <QHash>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QListWidget>
+#include <QSaveFile>
+#include "core/ErrorLog.h"
+#include <algorithm>
 #include <QLabel>
 #include <QMessageBox>
 #include <QPushButton>
@@ -229,19 +233,10 @@ void exportDialog(QWidget *parent)
                              TR("%1 beállítás elmentve ide:\n%2").arg(n).arg(QDir::toNativeSeparators(path)));
 }
 
-bool importDialog(QWidget *parent)
+// A kiválasztott csoportok előkészítése a következő indításra (közös: fájlból és az automatikus mentésből).
+static bool stageImport(QWidget *parent, const QJsonObject &doc, const QString &title)
 {
-    const QString path = QFileDialog::getOpenFileName(parent, TR("Beállítások importálása"),
-                                                      QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation),
-                                                      TR("Éter beállítások (*.json)"));
-    if (path.isEmpty()) return false;
-    QFile f(path);
-    const QJsonObject doc = f.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(f.readAll()).object() : QJsonObject();
-    if (doc.value("format").toString() != QLatin1String("eter-settings")) {
-        QMessageBox::warning(parent, TR("Beállítások importálása"), TR("Ez nem az Éterből exportált beállításfájl."));
-        return false;
-    }
-    const QStringList chosen = chooseGroups(parent, TR("Beállítások importálása"),
+    const QStringList chosen = chooseGroups(parent, title,
                                             TR("A fájlban lévő beállítások (%1, Éter %2) felülírják az itteni megfelelőiket. "
                                                "Melyek kerüljenek be?")
                                                 .arg(QDateTime::fromString(doc.value("exported").toString(), Qt::ISODate).toString("yyyy-MM-dd HH:mm"),
@@ -263,12 +258,27 @@ bool importDialog(QWidget *parent)
     QDir().mkpath(QFileInfo(pendingPath()).absolutePath());
     QFile out(pendingPath());
     if (!out.open(QIODevice::WriteOnly | QIODevice::Truncate) || out.write(QJsonDocument(pending).toJson()) < 0) {
-        QMessageBox::warning(parent, TR("Beállítások importálása"), TR("A fájl nem írható: %1").arg(out.errorString()));
+        QMessageBox::warning(parent, title, TR("A fájl nem írható: %1").arg(out.errorString()));
         return false;
     }
-    QMessageBox::information(parent, TR("Beállítások importálása"),
+    QMessageBox::information(parent, title,
                              TR("%1 beállítás az Éter következő indításakor töltődik be. Lépj ki, és indítsd újra a programot.").arg(n));
     return n > 0;
+}
+
+bool importDialog(QWidget *parent)
+{
+    const QString path = QFileDialog::getOpenFileName(parent, TR("Beállítások importálása"),
+                                                      QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation),
+                                                      TR("Éter beállítások (*.json)"));
+    if (path.isEmpty()) return false;
+    QFile f(path);
+    const QJsonObject doc = f.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(f.readAll()).object() : QJsonObject();
+    if (doc.value("format").toString() != QLatin1String("eter-settings")) {
+        QMessageBox::warning(parent, TR("Beállítások importálása"), TR("Ez nem az Éterből exportált beállításfájl."));
+        return false;
+    }
+    return stageImport(parent, doc, TR("Beállítások importálása"));
 }
 
 QString pendingPath()
@@ -285,6 +295,180 @@ int applyPending()
     f.remove();
     if (doc.value("format").toString() != QLatin1String("eter-settings")) return 0;
     return importSettings(doc, groups());
+}
+
+// ---------------- Automatikus mentés ----------------
+
+bool autoEnabled() { return QSettings().value("autosave/enabled", true).toBool(); }
+void setAutoEnabled(bool on) { QSettings().setValue("autosave/enabled", on); }
+QString autoInterval()
+{
+    const QString v = QSettings().value("autosave/interval", "daily").toString();
+    return v == QLatin1String("hourly") || v == QLatin1String("weekly") ? v : QStringLiteral("daily");
+}
+void setAutoInterval(const QString &v) { QSettings().setValue("autosave/interval", v); }
+qint64 autoIntervalSecs()
+{
+    const QString v = autoInterval();
+    return v == QLatin1String("hourly") ? 55 * 60 : v == QLatin1String("weekly") ? 7 * 24 * 3600 - 3600 : 23 * 3600;
+}
+int autoKeep() { return std::clamp(QSettings().value("autosave/keep", 14).toInt(), 5, 100); }
+void setAutoKeep(int n) { QSettings().setValue("autosave/keep", std::clamp(n, 5, 100)); }
+QString autoDir()
+{
+    const QString custom = QSettings().value("autosave/dir").toString().trimmed();
+    if (!custom.isEmpty()) return custom;
+    return QDir(QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)).filePath(QStringLiteral("eter/settings-backups"));
+}
+void setAutoDir(const QString &dir) { QSettings().setValue("autosave/dir", dir.trimmed()); }
+QDateTime autoLast() { return QSettings().value("autosave/lastSave").toDateTime(); }
+
+QVector<AutoBackup> autoBackups()
+{
+    QVector<AutoBackup> out;
+    const QDir dir(autoDir());
+    for (const QFileInfo &fi : dir.entryInfoList({QStringLiteral("eter-settings-*.json")}, QDir::Files, QDir::Name | QDir::Reversed)) {
+        QFile f(fi.absoluteFilePath());
+        if (!f.open(QIODevice::ReadOnly)) continue;
+        const QJsonObject doc = QJsonDocument::fromJson(f.readAll()).object();
+        if (doc.value("format").toString() != QLatin1String("eter-settings")) continue;
+        AutoBackup b;
+        b.path = fi.absoluteFilePath();
+        b.time = QDateTime::fromString(doc.value("exported").toString(), Qt::ISODate);
+        if (!b.time.isValid()) b.time = fi.lastModified();
+        b.app = doc.value("app").toString();
+        b.count = int(doc.value("settings").toObject().size());
+        out.push_back(b);
+    }
+    return out;
+}
+
+namespace {
+// Az összehasonlításnál nem számít az ablak mérete/helye és a mentés saját nyilvántartása: ezek miatt ne készüljön új fájl.
+bool volatileKey(const QString &key)
+{
+    const QString k = key.toLower();
+    return k.startsWith(QLatin1String("autosave/")) || k.startsWith(QLatin1String("update/")) || k.startsWith(QLatin1String("quickvt/temp"))
+           || k.endsWith(QLatin1String("geometry")) || k.endsWith(QLatin1String("/pos")) || k.endsWith(QLatin1String("/size"));
+}
+QJsonObject stable(const QJsonObject &settings)
+{
+    QJsonObject o;
+    for (auto it = settings.begin(); it != settings.end(); ++it)
+        if (!volatileKey(it.key())) o.insert(it.key(), it.value());
+    return o;
+}
+} // namespace
+
+bool autoSaveNow(QString *file, QString *err, bool *unchanged)
+{
+    if (unchanged) *unchanged = false;
+    QSettings().sync();
+    QJsonObject doc = exportSettings(groups(), false);
+    QJsonObject values = doc.value("settings").toObject();
+    for (const QString &k : values.keys())
+        if (k.toLower().startsWith(QLatin1String("autosave/"))) values.remove(k);      // a mentés saját nyilvántartása nem kerül bele
+    doc.insert("settings", values);
+    const QVector<AutoBackup> have = autoBackups();
+    if (!have.isEmpty()) {
+        QFile f(have.first().path);
+        if (f.open(QIODevice::ReadOnly)) {
+            const QJsonObject last = QJsonDocument::fromJson(f.readAll()).object().value("settings").toObject();
+            if (stable(last) == stable(values)) {
+                if (unchanged) *unchanged = true;
+                if (file) *file = have.first().path;
+                QSettings().setValue("autosave/lastSave", QDateTime::currentDateTime());
+                return true;
+            }
+        }
+    }
+    const QDir dir(autoDir());
+    if (!QDir().mkpath(dir.absolutePath())) {
+        if (err) *err = TR("A mappa nem hozható létre: %1").arg(QDir::toNativeSeparators(dir.absolutePath()));
+        return false;
+    }
+    const QString path = dir.filePath(QStringLiteral("eter-settings-%1.json").arg(QDateTime::currentDateTime().toString("yyyyMMdd-HHmmss-zzz")));
+    QSaveFile out(path);
+    if (!out.open(QIODevice::WriteOnly) || out.write(QJsonDocument(doc).toJson()) < 0 || !out.commit()) {
+        if (err) *err = out.errorString();
+        return false;
+    }
+    // A régebbiek forognak.
+    const QVector<AutoBackup> all = autoBackups();
+    for (int i = autoKeep(); i < all.size(); ++i) QFile::remove(all[i].path);
+    QSettings().setValue("autosave/lastSave", QDateTime::currentDateTime());
+    if (file) *file = path;
+    return true;
+}
+
+bool autoSaveIfDue(bool onExit)
+{
+    if (!autoEnabled()) return false;
+    const QDateTime last = autoLast();
+    // Kilépéskor legalább egy óra teljen el az előző mentés óta (különben minden kisebb futás új fájlt hozna).
+    const qint64 need = onExit ? 3600 : autoIntervalSecs();
+    if (last.isValid() && last.secsTo(QDateTime::currentDateTime()) < need) return false;
+    QString err;
+    if (!autoSaveNow(nullptr, &err)) {
+        elog::warning(QStringLiteral("Beállítások"), TR("Az automatikus beállítás-mentés nem sikerült: %1").arg(err));
+        return false;
+    }
+    return true;
+}
+
+bool restoreDialog(QWidget *parent)
+{
+    const QVector<AutoBackup> list = autoBackups();
+    if (list.isEmpty()) {
+        QMessageBox::information(parent, TR("Beállítások visszaállítása"),
+                                 TR("Még nincs automatikus mentés ebben a mappában:\n%1").arg(QDir::toNativeSeparators(autoDir())));
+        return false;
+    }
+    QDialog dlg(parent);
+    dlg.setWindowTitle(TR("Beállítások visszaállítása mentésből"));
+    dlg.resize(460, 340);
+    auto *v = new QVBoxLayout(&dlg);
+    auto *lead = new QLabel(TR("Válaszd ki, melyik automatikus mentés beállításait töltsd vissza. A következő ablakban a csoportokat is megadhatod."));
+    lead->setWordWrap(true);
+    v->addWidget(lead);
+    auto *lw = new QListWidget;
+    lw->setAccessibleName(TR("Az automatikus mentések"));
+    for (const AutoBackup &b : list) {
+        auto *it = new QListWidgetItem(TR("%1  ·  Éter %2  ·  %3 beállítás")
+                                           .arg(i18n::locale().toString(b.time, QLocale::ShortFormat), b.app, QString::number(b.count)));
+        it->setData(Qt::UserRole, b.path);
+        lw->addItem(it);
+    }
+    lw->setCurrentRow(0);
+    v->addWidget(lw, 1);
+    auto *bb = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    bb->button(QDialogButtonBox::Ok)->setText(TR("Tovább"));
+    QObject::connect(bb, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+    QObject::connect(bb, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+    QObject::connect(lw, &QListWidget::itemDoubleClicked, &dlg, &QDialog::accept);
+    v->addWidget(bb);
+    if (dlg.exec() != QDialog::Accepted || !lw->currentItem()) return false;
+    QFile f(lw->currentItem()->data(Qt::UserRole).toString());
+    const QJsonObject doc = f.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(f.readAll()).object() : QJsonObject();
+    if (doc.value("format").toString() != QLatin1String("eter-settings")) {
+        QMessageBox::warning(parent, TR("Beállítások visszaállítása"), TR("A mentés nem olvasható."));
+        return false;
+    }
+    return stageImport(parent, doc, TR("Beállítások visszaállítása"));
+}
+
+bool offerRestoreAtStart(QWidget *parent)
+{
+    // Ha a program még sosem mentett (új gép, vagy elveszett/törölt beállítások), de van mentés a mappában, felajánljuk.
+    if (!autoEnabled() || QSettings().contains("autosave/lastSave")) return false;
+    if (autoBackups().isEmpty()) return false;
+    if (QMessageBox::question(parent, TR("Beállítások visszaállítása"),
+                              TR("Úgy tűnik, az Éter beállításai nincsenek meg ezen a gépen, de van róluk automatikus mentés. "
+                                 "Visszaállítsd valamelyiket?")) != QMessageBox::Yes) {
+        QSettings().setValue("autosave/lastSave", QDateTime::currentDateTime());   // ne kérdezze újra
+        return false;
+    }
+    return restoreDialog(parent);
 }
 
 } // namespace settingsx

@@ -11,6 +11,21 @@ permissions:
   contents: write
 
 jobs:
+  release-notes:
+    # A kiadás leírása a CHANGELOG.md-ből (az előző kiadás óta készült összes változás), hogy ne kelljen kézzel szerkeszteni.
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Compose the release notes
+        run: python3 scripts/release_notes.py "$GITHUB_REF_NAME" --out release-notes.md
+      - name: Set the release notes
+        uses: softprops/action-gh-release@v2
+        with:
+          body_path: release-notes.md
+
   appimage:
     runs-on: ubuntu-24.04
     steps:
@@ -65,7 +80,6 @@ jobs:
             build/Eter-*-x86_64.AppImage
             build/eter-radio.zip
             build/eter-web.zip
-          generate_release_notes: true
 
   windows:
     runs-on: windows-latest
@@ -137,7 +151,6 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: build/Eter-*-win64.zip
-          generate_release_notes: true
 
   macos:
     name: macos-${{ matrix.arch }}
@@ -204,4 +217,3 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: build/Eter-*-macos-${{ matrix.arch }}.dmg
-          generate_release_notes: true

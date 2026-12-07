@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.57.0
+- **Release notes from the changelog**: the GitHub release page now lists everything that changed since the previous release (taken from this file), written by the build workflow, instead of an automatic "full changelog" link (`scripts/release_notes.py`).
+- **Automatic speech recording** (roadmap, off by default): Settings > Recording (logger) > *Automatic speech recording*.
+  Saves the on-air sound (microphone included) to separate MP3 files ("Beszed-date-time.mp3") in one folder, only while the
+  chosen condition is met: *when no music is playing*, *when the microphone is on*, or *only when both are true*. Silence is
+  not recorded (the take ends after 4 s of silence or 1.5 s without the condition), takes shorter than 2 s are discarded,
+  and a take longer than 30 min is split. Quality and retention (0 = keep forever) are configurable; only its own files
+  are ever deleted. The 0.5 s before the speech starts is kept so the first word is not cut off.
+
+## 0.56.0
+- **Automatic backup of the important settings** (roadmap): the settings stored on this computer (layout and panels, audio
+  devices and mixer, MIDI mappings, webhooks, stream/recording, connections, analysis) are saved to a folder at the chosen
+  interval (hourly, daily, weekly; Settings > General and sound), on exit, and with *Back up now*. Passwords and tokens are
+  never included. A new file is written only when something changed (window size and position do not count); the oldest
+  are rotated away (5-100 kept, default 14). The default folder is in the data folder, so it survives a wiped configuration.
+- *Tools > Restore settings from backup...* lists the backups and loads the chosen groups at the next start. If the program
+  finds no settings of its own (new computer or lost configuration) but backups exist, it offers the restore at start-up.
+
 ## 0.55.0
 - **Quick voice tracks can delete themselves after playing** (roadmap): new checkbox "Delete after it has played once" in the
   quick voice track window (only when the recording goes into the playlist). Once it has played and is no longer waiting in any

@@ -8,6 +8,7 @@
 #include "ui/ListImportDialog.h"
 #include "ui/CommandPalette.h"
 #include "ui/SettingsTransfer.h"
+#include "audio/TalkRecorder.h"
 #include "net/RemoteControl.h"
 #include <sodium.h>
 #include <QCryptographicHash>
@@ -3064,7 +3065,12 @@ int main(int argc, char **argv)
             dlg->resize(1000, 900);
             dlg->show();
             QApplication::processEvents();
-            if (auto *box = dlg->findChild<QCheckBox *>("updateEnabled")) {
+            if (qEnvironmentVariableIsSet("ETER_SHOT_TALK"))               // a beszédfelvétel beállításai (Adásrögzítés lap)
+                if (auto *nav = dlg->findChild<QListWidget *>("settingsNav"))
+                    for (int t = 0; t < nav->count(); ++t)
+                        if (nav->item(t)->text() == QStringLiteral("Logger") || nav->item(t)->text() == QStringLiteral("Recording")) nav->setCurrentRow(t);
+            QApplication::processEvents();
+            if (auto *box = dlg->findChild<QCheckBox *>(qEnvironmentVariableIsSet("ETER_SHOT_TALK") ? "talkEnabled" : "updateEnabled")) {
                 // a lap aljáig görgetve
                 for (QScrollArea *sa : dlg->findChildren<QScrollArea *>())
                     if (sa->isVisible()) sa->ensureWidgetVisible(box);
@@ -3333,6 +3339,62 @@ int main(int argc, char **argv)
             QApplication::exit(0);
         });
         return app.exec();
+    }
+    if (qEnvironmentVariableIsSet("ETER_TALK_TEST")) {
+        // Fejlesztéshez: a beszédfelvétel állapotgépe szintetikus hanggal (a mappa az env értéke).
+        const QString dir = qEnvironmentVariable("ETER_TALK_TEST");
+        TalkRecorder::Config c;
+        c.enabled = true;
+        c.folder = dir;
+        TalkRecorder rec;
+        rec.configure(c);
+        auto feedSecs = [&](double secs, bool tone, bool gate) {
+            const int chunk = eter::kRate / 10;
+            for (int n = 0; n < int(secs * 10); ++n) {
+                std::vector<float> b(size_t(chunk) * 2, 0.0f);
+                if (tone)
+                    for (int i = 0; i < chunk; ++i) b[size_t(i) * 2] = b[size_t(i) * 2 + 1] = 0.2f * std::sin(float(i) * 0.05f);
+                rec.feed(b.data(), chunk, gate);
+            }
+        };
+        feedSecs(2, false, true);      // csend: nem indul
+        feedSecs(3, true, true);       // beszéd 3 mp: felvétel #1
+        feedSecs(5, false, true);      // 4 mp csend után lezár
+        feedSecs(1, true, true);       // 1 mp: túl rövid, eldobódik
+        feedSecs(5, false, true);
+        feedSecs(3, true, false);      // feltétel nem teljesül (zene szól): nem indul
+        feedSecs(2, false, false);
+        feedSecs(4, true, true);       // #2: 4 mp, majd a feltétel megszűnik
+        feedSecs(2, true, false);      // 1,5 mp után lezár
+        feedSecs(1, false, false);
+        return 0;                      // a destruktor lezárja és kiírja a fájlokat
+    }
+    if (qEnvironmentVariableIsSet("ETER_AUTOSAVE_TEST")) {
+        // Fejlesztéshez: automatikus beállítás-mentés (változatlan → nincs új fájl; forgatás; jelszó nem kerül bele).
+        QSettings s;
+        s.setValue("audio/outputDevice", "teszt");
+        s.setValue("web/password", "titok");
+        settingsx::setAutoKeep(5);
+        QString f1, f2;
+        bool same = false;
+        settingsx::autoSaveNow(&f1, nullptr, &same);
+        std::printf("1. mentés: új=%d\n", same ? 0 : 1);
+        settingsx::autoSaveNow(&f2, nullptr, &same);
+        std::printf("2. mentés (nem változott): új=%d, ugyanaz a fájl=%d\n", same ? 0 : 1, f1 == f2);
+        s.setValue("ui/windowGeometry", QByteArray("abc"));
+        settingsx::autoSaveNow(&f2, nullptr, &same);
+        std::printf("3. mentés (csak ablakméret változott): új=%d\n", same ? 0 : 1);
+        for (int i = 0; i < 8; ++i) {
+            s.setValue("audio/outputDevice", QStringLiteral("teszt%1").arg(i));
+            settingsx::autoSaveNow();
+        }
+        const auto list = settingsx::autoBackups();
+        std::printf("forgatás: %d mentés maradt (keep=5)\n", int(list.size()));
+        QFile f(list.first().path);
+        f.open(QIODevice::ReadOnly);
+        const QByteArray raw = f.readAll();
+        std::printf("a legújabb tartalmazza a jelszót: %d, az eszközt: %d\n", raw.contains("titok") ? 1 : 0, raw.contains("teszt7") ? 1 : 0);
+        return 0;
     }
     if (qEnvironmentVariableIsSet("ETER_TEMPVT_TEST")) {
         // Fejlesztéshez: az egyszer használatos gyors voice track törlése lejátszás után. A: lejátszott, megjelölt → törlődik
@@ -6726,5 +6788,7 @@ int main(int argc, char **argv)
             QApplication::exit(0);
         });
     }
-    return QCoreApplication::exec();
+    const int exitCode = QCoreApplication::exec();
+    if (!headless) settingsx::autoSaveIfDue(true);         // kilépéskor: ha változott valami és már telt el egy óra az előző mentés óta
+    return exitCode;
 }

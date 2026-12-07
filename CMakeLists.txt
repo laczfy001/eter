@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(eter VERSION 0.55.0 LANGUAGES C CXX)
+project(eter VERSION 0.57.0 LANGUAGES C CXX)
 if(WIN32)
     enable_language(RC)
 endif()
@@ -107,6 +107,7 @@ add_executable(eter
     src/ui/MainWindowDatabase.cpp
     src/ui/BackupWindow.cpp
     src/audio/ProgramLogger.cpp
+    src/audio/TalkRecorder.cpp
     src/audio/Analysis.cpp
     src/audio/SmartMix.cpp
     src/stream/StreamEncoder.cpp

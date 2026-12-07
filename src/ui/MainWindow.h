@@ -687,6 +687,8 @@ public:
 private:
     // Adásrögzítés (logger)
     std::unique_ptr<ProgramLogger> logger_;
+    std::unique_ptr<class TalkRecorder> talk_;           // a beszéd automatikus felvétele (alapból kikapcsolva)
+    bool musicPlaying() const;                           // szól-e most zenei elem (a beszédfelvétel feltételéhez)
     class NowPlaying *nowPlaying_ = nullptr;
     class LibraryAnalyzer *analyzer_ = nullptr;
     qint64 nowIdleSince_ = 0;              // mióta nem szól semmi (a rövid szünetek nem számítanak)
@@ -698,6 +700,8 @@ public:
     void configureLogger();                            // a beállítások szerint indítja vagy leállítja
     QString loggerStatus() const;
     ProgramLogger *logger() const { return logger_.get(); }
+    void configureTalk();                                // a beszédfelvétel beállításainak (talk/…) betöltése
+    QString talkStatus() const;
     // „Most szól” kiírás (fájl, Icecast): a beállítások mentése után újraolvassa őket.
     void configureNowPlaying();
     // Adatbázis exportálása (konzisztens másolat) és importálása (ellenőrzés, biztonsági mentés, újraindítás).

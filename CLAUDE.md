@@ -63,6 +63,7 @@ egy ideiglenes mappa legyen, hogy a felhasználó adatai ne keveredjenek.
 2. Forráscsomag: a repó forrásfájljai `eter-X.Y.Z-forras.tar.gz`-ben (build/, .git nélkül). Ellenőrzés: a `CMakeLists.txt`-ben
    szereplő minden `src/...` fájl benne van-e (új fájl ne maradjon ki!).
 2b. `python3 scripts/update_site_release.py` (a `site/latest.json` frissítése: ezt kérdezi le a program az eter.co.hu-ról; előzetes kiadásnál `--prerelease`).
+2c. A GitHub kiadás-leírását a `build.yml` `release-notes` munkája állítja össze a `CHANGELOG.md`-ből (`scripts/release_notes.py`): az előző kiadás óta készült összes szakasz pontjai. Ezért a CHANGELOG-szakasz pontjai legyenek önállóan érthetők, és minden verzióhoz legyen szakasz.
 3. Git-parancsok a felhasználónak: `git add -A`, `git commit -m "X.Y.Z: …"`, `git tag vX.Y.Z`, `git push origin main`, `git push origin vX.Y.Z`.
 4. Kész, beilleszthető **angol válasz** a GitHub-beküldőnek.
 

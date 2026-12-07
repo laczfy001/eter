@@ -1,10 +1,10 @@
 {
- "tag_name": "v0.55.0",
- "name": "Éter 0.55.0",
+ "tag_name": "v0.57.0",
+ "name": "Éter 0.57.0",
  "prerelease": false,
  "draft": false,
- "published_at": "2026-12-07T06:07:34Z",
- "html_url": "https://github.com/laczfy001/eter/releases/tag/v0.55.0",
- "body": "- **Quick voice tracks can delete themselves after playing** (roadmap): new checkbox \"Delete after it has played once\" in the\n  quick voice track window (only when the recording goes into the playlist). Once it has played and is no longer waiting in any\n  playlist, the recording is removed: the file in the voice track folder, the library item and its played playlist rows.\n  A recording that has not played yet, or still waits in the playlist, is never touched. Saving to the library only keeps it.",
+ "published_at": "2026-12-07T16:19:59Z",
+ "html_url": "https://github.com/laczfy001/eter/releases/tag/v0.57.0",
+ "body": "- **Release notes from the changelog**: the GitHub release page now lists everything that changed since the previous release (taken from this file), written by the build workflow, instead of an automatic \"full changelog\" link (`scripts/release_notes.py`).\n- **Automatic speech recording** (roadmap, off by default): Settings > Recording (logger) > *Automatic speech recording*.\n  Saves the on-air sound (microphone included) to separate MP3 files (\"Beszed-date-time.mp3\") in one folder, only while the\n  chosen condition is met: *when no music is playing*, *when the microphone is on*, or *only when both are true*. Silence is\n  not recorded (the take ends after 4 s of silence or 1.5 s without the condition), takes shorter than 2 s are discarded,\n  and a take longer than 30 min is split. Quality and retention (0 = keep forever) are configurable; only its own files\n  are ever deleted. The 0.5 s before the speech starts is kept so the first word is not cut off.",
  "assets": []
 }

@@ -18,6 +18,7 @@
 #include <QFontComboBox>
 #include <QSqlDatabase>
 #include <QProgressDialog>
+#include "SettingsTransfer.h"
 #include "Theme.h"
 #include "MixPreview.h"
 #include "midi/MidiControl.h"
@@ -31,6 +32,7 @@
 #include "net/Remote.h"
 #include "MainWindow.h"
 #include "audio/ProgramLogger.h"
+#include "audio/TalkRecorder.h"
 #include "core/NowPlaying.h"
 #include "core/LibraryAnalyzer.h"
 #include "core/SmartMixConfig.h"
@@ -269,6 +271,103 @@ SettingsDialog::SettingsDialog(MainWindow *main) : QDialog(main), main_(main)
     }
 
     {
+        // A beállítások automatikus mentése (gépenként): időnként egy mappába, a régebbiek forognak; Eszközök → Beállítások visszaállítása.
+        auto *cap = new QLabel(TR("BEÁLLÍTÁSOK AUTOMATIKUS MENTÉSE"));
+        cap->setObjectName("caption");
+        root->addWidget(cap);
+        auto *on = new QCheckBox(TR("A fontos beállítások (elrendezés, hangeszközök, MIDI, kapcsolatok …) automatikus mentése"));
+        on->setObjectName("autosaveEnabled");
+        on->setChecked(settingsx::autoEnabled());
+        root->addWidget(on);
+        auto *box = new QWidget;
+        auto *bl = new QFormLayout(box);
+        bl->setContentsMargins(26, 0, 0, 0);
+        auto *aiv = new QComboBox;
+        aiv->setObjectName("autosaveInterval");
+        aiv->addItem(TR("óránként"), QStringLiteral("hourly"));
+        aiv->addItem(TR("naponta"), QStringLiteral("daily"));
+        aiv->addItem(TR("hetente"), QStringLiteral("weekly"));
+        aiv->setCurrentIndex(std::max(0, aiv->findData(settingsx::autoInterval())));
+        bl->addRow(TR("Mentés gyakorisága:"), aiv);
+        auto *keep = new QSpinBox;
+        keep->setRange(5, 100);
+        keep->setValue(settingsx::autoKeep());
+        keep->setToolTip(TR("Ennyi mentést őriz meg; a régebbieket törli."));
+        bl->addRow(TR("Megőrzött mentések:"), keep);
+        auto *dirRow = new QHBoxLayout;
+        auto *dirEdit = new QLineEdit(QDir::toNativeSeparators(settingsx::autoDir()));
+        dirEdit->setReadOnly(true);
+        dirEdit->setAccessibleName(TR("A mentések mappája"));
+        auto *dirBtn = new QPushButton(TR("Mappa…"));
+        auto *dirOpen = new QPushButton(TR("Megnyitás"));
+        auto *dirDef = new QPushButton(TR("Alapértelmezett"));
+        dirRow->addWidget(dirEdit, 1);
+        dirRow->addWidget(dirBtn);
+        dirRow->addWidget(dirOpen);
+        dirRow->addWidget(dirDef);
+        bl->addRow(TR("Mappa:"), dirRow);
+        auto *actRow = new QHBoxLayout;
+        auto *saveNow = new QPushButton(TR("Mentés most"));
+        auto *restore = new QPushButton(TR("Visszaállítás mentésből…"));
+        auto *status = new QLabel;
+        status->setObjectName("small");
+        auto refreshStatus = [status] {
+            const QDateTime last = settingsx::autoLast();
+            status->setText(last.isValid() ? TR("utolsó mentés: %1 · %2 mentés a mappában")
+                                                 .arg(i18n::locale().toString(last, QLocale::ShortFormat), QString::number(settingsx::autoBackups().size()))
+                                           : TR("még nem készült mentés"));
+        };
+        refreshStatus();
+        actRow->addWidget(saveNow);
+        actRow->addWidget(restore);
+        actRow->addWidget(status, 1);
+        bl->addRow(QString(), actRow);
+        root->addWidget(box);
+        auto *note = new QLabel(TR("A jelszavak és tokenek nem kerülnek a mentésbe. A hangtár, a playlistek és az ütemező az adatbázisban vannak, "
+                                   "azokat ez nem menti. Visszaállításkor a beállítások a következő indításkor töltődnek be."));
+        note->setObjectName("small");
+        note->setWordWrap(true);
+        auto *noteWrap = new QHBoxLayout;
+        noteWrap->setContentsMargins(26, 0, 0, 0);
+        noteWrap->addWidget(note);
+        root->addLayout(noteWrap);
+        box->setEnabled(on->isChecked());
+        connect(on, &QCheckBox::toggled, this, [box](bool v) {
+            settingsx::setAutoEnabled(v);
+            box->setEnabled(v);
+        });
+        connect(aiv, &QComboBox::activated, this, [aiv] { settingsx::setAutoInterval(aiv->currentData().toString()); });
+        connect(keep, &QSpinBox::valueChanged, this, [](int n) { settingsx::setAutoKeep(n); });
+        connect(dirBtn, &QPushButton::clicked, this, [this, dirEdit, refreshStatus] {
+            const QString d = QFileDialog::getExistingDirectory(this, TR("A mentések mappája"), settingsx::autoDir());
+            if (d.isEmpty()) return;
+            settingsx::setAutoDir(d);
+            dirEdit->setText(QDir::toNativeSeparators(d));
+            refreshStatus();
+        });
+        connect(dirDef, &QPushButton::clicked, this, [dirEdit, refreshStatus] {
+            settingsx::setAutoDir(QString());
+            dirEdit->setText(QDir::toNativeSeparators(settingsx::autoDir()));
+            refreshStatus();
+        });
+        connect(dirOpen, &QPushButton::clicked, this, [] {
+            QDir().mkpath(settingsx::autoDir());
+            QDesktopServices::openUrl(QUrl::fromLocalFile(settingsx::autoDir()));
+        });
+        connect(saveNow, &QPushButton::clicked, this, [this, status, refreshStatus] {
+            QString err;
+            bool same = false;
+            if (!settingsx::autoSaveNow(nullptr, &err, &same)) {
+                status->setText(TR("A mentés nem sikerült: %1").arg(err));
+                return;
+            }
+            refreshStatus();
+            if (same) status->setText(status->text() + TR(" · nem változott semmi az előző mentés óta"));
+        });
+        connect(restore, &QPushButton::clicked, this, [this] { settingsx::restoreDialog(this); });
+    }
+
+    {
         // Frissítések: új verzió keresése a GitHubon (gépenként).
         auto *cap = new QLabel(TR("FRISSÍTÉSEK"));
         cap->setObjectName("caption");
@@ -412,7 +511,6 @@ SettingsDialog::SettingsDialog(MainWindow *main) : QDialog(main), main_(main)
         status->setWordWrap(true);
         status->setTextInteractionFlags(Qt::TextSelectableByMouse);
         root->addWidget(status);
-        root->addStretch(1);
         auto estimate = [size, kbps, days] {
             const double gb = kbps->currentData().toInt() * 1000.0 / 8 * 3600 * 24 * days->value() / 1e9;
             size->setText(TR("Helyigény: kb. %1 MB óránként, %2 GB a teljes megőrzési időre.")
@@ -445,6 +543,91 @@ SettingsDialog::SettingsDialog(MainWindow *main) : QDialog(main), main_(main)
         connect(t, &QTimer::timeout, this, [this, status] { status->setText(TR("Állapot: %1").arg(main_->loggerStatus())); });
         t->start(1000);
         status->setText(TR("Állapot: %1").arg(main_->loggerStatus()));
+
+        // Beszéd automatikus felvétele: külön fájlokba, egy mappába; alapból kikapcsolva.
+        root->addSpacing(14);
+        auto *tcap = new QLabel(TR("BESZÉD AUTOMATIKUS FELVÉTELE"));
+        tcap->setObjectName("caption");
+        root->addWidget(tcap);
+        auto *tabout = new QLabel(TR("Az adás hangját (a mikrofonnal együtt) külön fájlokba menti, de csak amíg a kiválasztott feltétel "
+                                     "teljesül és tényleg hang van: a csendet nem rögzíti, a 2 másodpercnél rövidebb felvételt eldobja, "
+                                     "a 30 percnél hosszabbat kettévágja. Egy beszéd egy MP3 fájl („Beszed-…”)."));
+        tabout->setObjectName("small");
+        tabout->setWordWrap(true);
+        root->addWidget(tabout);
+        QSettings ts;
+        auto *ton = new QCheckBox(TR("A beszéd automatikus felvétele bekapcsolva"));
+        ton->setObjectName("talkEnabled");
+        ton->setChecked(ts.value("talk/enabled", false).toBool());
+        root->addWidget(ton);
+        auto *tg = new QGridLayout;
+        tg->setHorizontalSpacing(10);
+        tg->setVerticalSpacing(8);
+        tg->setColumnStretch(1, 1);
+        auto *trig = new QComboBox;
+        trig->setObjectName("talkTrigger");
+        trig->addItem(TR("ha nem szól zene"), 0);
+        trig->addItem(TR("ha be van kapcsolva a mikrofon"), 1);
+        trig->addItem(TR("csak ha nem szól zene ÉS be van kapcsolva a mikrofon"), 2);
+        trig->setCurrentIndex(std::clamp(ts.value("talk/trigger", 0).toInt(), 0, 2));
+        tg->addWidget(new QLabel(TR("Mikor induljon")), 0, 0);
+        tg->addWidget(trig, 0, 1, Qt::AlignLeft);
+        auto *tfolder = new QLineEdit(ts.value("talk/folder").toString());
+        tfolder->setPlaceholderText(TalkRecorder::defaultFolder());
+        auto *tbrowse = new QPushButton(TR("Tallózás…"));
+        auto *topen = new QPushButton(TR("Megnyitás"));
+        tg->addWidget(new QLabel(TR("Mappa")), 1, 0);
+        tg->addWidget(tfolder, 1, 1);
+        tg->addWidget(tbrowse, 1, 2);
+        tg->addWidget(topen, 1, 3);
+        auto *tkbps = new QComboBox;
+        for (int k : {64, 96, 128, 160, 192}) tkbps->addItem(TR("%1 kbit/s").arg(k), k);
+        tkbps->setCurrentIndex(std::max(0, tkbps->findData(ts.value("talk/kbps", 128).toInt())));
+        tg->addWidget(new QLabel(TR("Minőség")), 2, 0);
+        tg->addWidget(tkbps, 2, 1, Qt::AlignLeft);
+        auto *tdays = new QSpinBox;
+        tdays->setRange(0, 3650);
+        tdays->setSuffix(TR(" nap"));
+        tdays->setSpecialValueText(TR("soha nem töröl"));
+        tdays->setValue(ts.value("talk/days", 30).toInt());
+        tg->addWidget(new QLabel(TR("Megőrzés")), 3, 0);
+        tg->addWidget(tdays, 3, 1, Qt::AlignLeft);
+        root->addLayout(tg);
+        auto *tapplyRow = new QHBoxLayout;
+        auto *tapply = new QPushButton(TR("Alkalmazás"));
+        tapplyRow->addWidget(tapply);
+        tapplyRow->addStretch(1);
+        root->addLayout(tapplyRow);
+        auto *tstatus = new QLabel;
+        tstatus->setObjectName("small");
+        tstatus->setWordWrap(true);
+        tstatus->setTextInteractionFlags(Qt::TextSelectableByMouse);
+        root->addWidget(tstatus);
+        connect(tbrowse, &QPushButton::clicked, this, [this, tfolder] {
+            const QString d = QFileDialog::getExistingDirectory(this, TR("A beszédfelvételek mappája"),
+                                                                tfolder->text().isEmpty() ? TalkRecorder::defaultFolder() : tfolder->text());
+            if (!d.isEmpty()) tfolder->setText(QDir::toNativeSeparators(d));
+        });
+        connect(topen, &QPushButton::clicked, this, [tfolder] {
+            const QString d = tfolder->text().isEmpty() ? TalkRecorder::defaultFolder() : tfolder->text();
+            QDir().mkpath(d);
+            QDesktopServices::openUrl(QUrl::fromLocalFile(d));
+        });
+        connect(tapply, &QPushButton::clicked, this, [this, ton, trig, tfolder, tkbps, tdays, tstatus] {
+            QSettings s;
+            s.setValue("talk/enabled", ton->isChecked());
+            s.setValue("talk/trigger", trig->currentData().toInt());
+            s.setValue("talk/folder", QDir::fromNativeSeparators(tfolder->text().trimmed()));
+            s.setValue("talk/kbps", tkbps->currentData().toInt());
+            s.setValue("talk/days", tdays->value());
+            main_->configureTalk();
+            tstatus->setText(TR("Állapot: %1").arg(main_->talkStatus()));
+        });
+        auto *tt = new QTimer(this);
+        connect(tt, &QTimer::timeout, this, [this, tstatus] { tstatus->setText(TR("Állapot: %1").arg(main_->talkStatus())); });
+        tt->start(1000);
+        tstatus->setText(TR("Állapot: %1").arg(main_->talkStatus()));
+        root->addStretch(1);
     }
 
     root = newPage(TR("Most szól"));
