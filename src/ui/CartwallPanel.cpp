@@ -84,7 +84,7 @@ void CartButton::paintEvent(QPaintEvent *)
     const bool empty = cart_.slot < 0;
     QFont small = font();
     small.setPixelSize(11);
-    QFont mono("IBM Plex Mono");
+    QFont mono(theme::baseFamily());
     mono.setPixelSize(12);
 
     if (empty) {

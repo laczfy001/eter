@@ -48,6 +48,7 @@
 #include "StreamPage.h"
 
 #include <QApplication>
+#include <QClipboard>
 #include <QKeyEvent>
 #include <QCloseEvent>
 #include <functional>
@@ -91,6 +92,7 @@ static const int kGroupRole = Qt::UserRole + 2;     // 1: blokk tagja, 2: blokk 
 // A kijelölés ebből olvasható akkor is, ha a sorok listája már változott, de a táblázat még nem frissült.
 static const int kRowIdRole = Qt::UserRole + 3;
 static const int kHeadIdRole = Qt::UserRole + 4;
+static const int kNoteRowRole = Qt::UserRole + 20;   // a jegyzetsor elemének azonosítója
 
 // A playlist sorai: a főablak rajzolja őket, a sor fajtája (elem, blokkfejléc, óra, mini mix) szerint.
 class RowDelegate : public QStyledItemDelegate {
@@ -1164,6 +1166,9 @@ QWidget *MainWindow::buildPlaylistPanel()
     });
     connect(table_, &PlaylistTable::selectAllPressed, this, &MainWindow::selectAllPending);
     connect(table_, &PlaylistTable::homePressed, this, &MainWindow::jumpToPlaying);
+    connect(table_, &PlaylistTable::copyPressed, this, [this] { copyNote(false); });
+    connect(table_, &PlaylistTable::cutPressed, this, [this] { copyNote(true); });
+    connect(table_, &PlaylistTable::pastePressed, this, &MainWindow::pasteNote);
     connect(table_, &PlaylistTable::rowMoved, this, &MainWindow::onViewRowMoved);
     connect(table_, &PlaylistTable::viewGeometryChanged, this, &MainWindow::placeMini);
     connect(table_->verticalHeader(), &QHeaderView::sectionResized, this, &MainWindow::placeMini);
@@ -2129,8 +2134,8 @@ void MainWindow::paintPlaylistRowAt(QPainter *p, const QStyleOptionViewItem &opt
     const QRect r = opt.rect;
     const bool selected = opt.state & QStyle::State_Selected;
     const QColor panel = theme::c("#1b1e24"), line = theme::c("#0f1114");
-    // Betűk: a hangtár listájához igazodnak (az alkalmazás betűje 13 px, normál vastagság; a számok IBM Plex Mono 12 px).
-    QFont sans = opt.font, sansBold = opt.font, small = opt.font, titleF = opt.font, mono("IBM Plex Mono"), monoBig("IBM Plex Mono"), monoSmall("IBM Plex Mono");
+    // Betűk: a hangtár listájához igazodnak (az alkalmazás betűje 13 px, normál vastagság; a számok ugyanez a betű, 12 px).
+    QFont sans = opt.font, sansBold = opt.font, small = opt.font, titleF = opt.font, mono(theme::baseFamily()), monoBig(theme::baseFamily()), monoSmall(theme::baseFamily());
     sans.setPixelSize(13);
     titleF.setPixelSize(13);
     sansBold.setPixelSize(13);
@@ -2167,6 +2172,10 @@ void MainWindow::paintPlaylistRowAt(QPainter *p, const QStyleOptionViewItem &opt
         const bool done = next.state != Row::Pending && next.state != Row::Cued && next.state != Row::Playing;
         p->fillRect(r, theme::c("#1d1a12"));
         p->fillRect(QRect(r.left(), r.top(), 5, r.height()), theme::c("#c9a04a"));
+        if (selected) {
+            p->fillRect(r, mixColor(theme::c("#1d1a12"), theme::c("#c9a04a"), 0.30));
+            p->fillRect(QRect(r.left(), r.top(), 5, r.height()), theme::c("#e0b85c"));
+        }
         p->fillRect(QRect(r.left(), r.bottom(), r.width(), 1), theme::c("#30353e"));
         if (done) p->setOpacity(0.5);
         QFont f = sans;
@@ -2249,16 +2258,17 @@ void MainWindow::paintPlaylistRowAt(QPainter *p, const QStyleOptionViewItem &opt
     switch (row.state) {
     case Row::Playing: {
         const bool out = row.player >= 0 && leaving(row.player);
-        bg = mixColor(panel, theme::amber, out ? 0.20 : 0.42);
+        // A teljes sor a lejátszó színét kapja (nem csak a bal csík): A/B/C a Beállítások → Megjelenés szerinti színnel.
         stripe = row.player >= 0 ? playerColor(row.player) : theme::amber;
+        bg = mixColor(panel, stripe, out ? 0.22 : 0.45);
         status = rowPlayerStatus(row);
         statusColor = out ? theme::amberSoft : theme::c(QColor(Qt::white));
         break;
     }
     case Row::Cued: {
         const bool standby = standbyPlayer() == row.player;
-        bg = mixColor(panel, theme::blue, standby ? 0.30 : 0.14);
         stripe = row.player >= 0 ? playerColor(row.player) : theme::blue;
+        bg = mixColor(panel, stripe, standby ? 0.32 : 0.16);
         status = rowPlayerStatus(row);
         statusColor = standby ? theme::c(QColor(Qt::white)) : theme::blueSoft;
         break;
@@ -2435,7 +2445,7 @@ void MainWindow::paintPlaylistRowAt(QPainter *p, const QStyleOptionViewItem &opt
         p->fillRect(r, panel);
         const bool playing = row.state == Row::Playing;
         const bool standby = row.state == Row::Cued && standbyPlayer() == row.player;
-        const QColor railColor = playing ? theme::amber : row.fixedAt.isValid() ? theme::amber : theme::c("#30353e");
+        const QColor railColor = playing ? stripe : row.fixedAt.isValid() ? theme::amber : theme::c("#30353e");
         p->fillRect(QRect(r.left() + 8, r.top(), 2, r.height()), railColor);
         p->setFont(mono);
         p->setPen(playing || row.fixedAt.isValid() ? theme::amberSoft : theme::c("#e8eaed"));
@@ -2466,7 +2476,7 @@ void MainWindow::paintPlaylistRowAt(QPainter *p, const QStyleOptionViewItem &opt
             p->drawPath(path);
         }
         // jobb oszlop: hossz (adásban: hátralévő idő) és az állapot jelvénye
-        QFont lenFont("IBM Plex Mono");
+        QFont lenFont(theme::baseFamily());
         lenFont.setPixelSize(16);
         p->setFont(lenFont);
         p->setPen(theme::c(QColor(Qt::white)));
@@ -4159,11 +4169,158 @@ void MainWindow::insertSavedPlaylist(int savedPlaylistId, int at)
 }
 
 // A táblázatban áthúzott sor: sima sor vagy egy egész blokk (a fejlécénél fogva).
+// ---- jegyzetsor -----------------------------------------------------------------------------------
+
+int MainWindow::selectedNoteRowId() const
+{
+    const int v = table_->currentRow();
+    if (v < 0 || v >= view_.size() || view_[v].kind != ViewRow::Note) return -1;
+    if (!table_->selectionModel() || !table_->selectionModel()->isRowSelected(v, QModelIndex())) return -1;
+    return view_[v].first >= 0 && view_[v].first < rows_.size() ? rows_[view_[v].first].id : -1;
+}
+
+void MainWindow::setRowNote(int rowId, const QString &note)
+{
+    const int i = indexOfRow(rowId);
+    if (i < 0) return;
+    rows_[i].note = note;
+    db_->setEntryNote(rowId, note);
+    refreshTable();
+}
+
+// Jegyzet csak önálló (blokkon kívüli) elemre kerülhet: a blokk tagjainak felirata nem látszik.
+bool MainWindow::noteTargetOk(int i) const
+{
+    return i >= 0 && i < rows_.size() && !rows_[i].groupId;
+}
+
+void MainWindow::copyNote(bool cut)
+{
+    const int id = selectedNoteRowId();
+    if (id < 0) return;
+    const Row *r = rowById(id);
+    if (!r || r->note.isEmpty()) return;
+    noteClip_ = r->note;
+    QApplication::clipboard()->setText(noteClip_);
+    if (cut) {
+        PlaylistUndo undo(this, TR("jegyzet kivágása"));
+        setRowNote(id, QString());
+        say(TR("A jegyzet kivágva; a Ctrl+V egy elemre illeszti."));
+    } else {
+        say(TR("A jegyzet a vágólapra másolva; a Ctrl+V egy elemre illeszti."));
+    }
+}
+
+// A jegyzet a kijelölt elemre kerül (ha már van rajta, új sorban hozzáfűződik).
+void MainWindow::pasteNote()
+{
+    if (noteClip_.isEmpty()) {
+        say(TR("Nincs másolt jegyzet. Jelölj ki egy jegyzetsort, és másold vagy vágd ki."));
+        return;
+    }
+    int id = selectedNoteRowId();
+    if (id < 0) id = selectedRowId();
+    const int i = indexOfRow(id);
+    if (i < 0) {
+        say(TR("A beillesztéshez jelölj ki egy elemet."));
+        return;
+    }
+    if (!noteTargetOk(i)) {
+        say(TR("Blokkon belüli elemre nem illeszthető jegyzet; előbb vedd ki a blokkból."));
+        return;
+    }
+    PlaylistUndo undo(this, TR("jegyzet beillesztése"));
+    const QString cur = rows_[i].note;
+    setRowNote(id, cur.isEmpty() ? noteClip_ : cur + QLatin1Char('\n') + noteClip_);
+    selectRowId(id);
+}
+
+// Áthúzás: a jegyzet a beszúrási hely alatti első önálló elem elé kerül.
+void MainWindow::moveNoteTo(int rowId, int toView)
+{
+    const int from = indexOfRow(rowId);
+    if (from < 0) return;
+    int target = -1;
+    for (int v = std::max(0, toView); v < view_.size(); ++v) {
+        if (view_[v].kind != ViewRow::Item) continue;
+        const int r = view_[v].row;
+        if (r >= 0 && r < rows_.size() && noteTargetOk(r)) { target = r; break; }
+    }
+    if (target < 0) {
+        say(TR("A jegyzet csak egy önálló elem elé tehető."));
+        return;
+    }
+    if (target == from) return;
+    PlaylistUndo undo(this, TR("jegyzet áthelyezése"));
+    const QString text = rows_[from].note;
+    const int targetId = rows_[target].id;
+    const QString cur = rows_[target].note;
+    rows_[from].note.clear();
+    db_->setEntryNote(rowId, QString());
+    rows_[target].note = cur.isEmpty() ? text : cur + QLatin1Char('\n') + text;
+    db_->setEntryNote(targetId, rows_[target].note);
+    refreshTable();
+    for (int v = 0; v < view_.size(); ++v)
+        if (view_[v].kind == ViewRow::Note && view_[v].first >= 0 && view_[v].first < rows_.size() && rows_[view_[v].first].id == targetId) {
+            table_->setCurrentCell(v, 0);
+            table_->selectRow(v);
+            break;
+        }
+}
+
+QString MainWindow::noteTestForTest()
+{
+    QStringList log;
+    auto notes = [this] {
+        QStringList n;
+        for (const Row &r : rows_) n << (r.note.isEmpty() ? QStringLiteral("-") : r.note);
+        return n.join('|');
+    };
+    auto noteView = [this] {
+        for (int v = 0; v < view_.size(); ++v)
+            if (view_[v].kind == ViewRow::Note) return v;
+        return -1;
+    };
+    auto itemView = [this](int row) {
+        for (int v = 0; v < view_.size(); ++v)
+            if (view_[v].kind == ViewRow::Item && view_[v].row == row) return v;
+        return -1;
+    };
+    if (rows_.size() < 4) return QStringLiteral("kevés sor");
+    setRowNote(rows_[0].id, QStringLiteral("Első jegyzet"));
+    log << "kezdet: " + notes();
+    int v = noteView();
+    table_->setCurrentCell(v, 0); table_->selectRow(v);
+    log << QStringLiteral("kijelölt jegyzet id=%1 (elvárt %2)").arg(selectedNoteRowId()).arg(rows_[0].id);
+    copyNote(false);
+    log << "másolás után: " + notes() + " vágólap=" + noteClip_;
+    copyNote(true);
+    log << "kivágás után: " + notes();
+    table_->setCurrentCell(itemView(2), 0);
+    pasteNote();
+    log << "beillesztés a 3. elemre: " + notes();
+    pasteNote();
+    log << "még egyszer (hozzáfűzés): " + notes();
+    v = noteView();
+    table_->setCurrentCell(v, 0); table_->selectRow(v);
+    onViewRowMoved(v, itemView(3));
+    log << "áthúzás a 4. elem elé: " + notes();
+    v = noteView();
+    table_->setCurrentCell(v, 0); table_->selectRow(v);
+    removeSelected();
+    log << "törlés után: " + notes();
+    return log.join('\n');
+}
+
 void MainWindow::onViewRowMoved(int from, int to)
 {
     PlaylistUndo undo(this, TR("áthúzás"));
     if (from < 0 || from >= view_.size()) return;
     const ViewRow vr = view_[from];
+    if (vr.kind == ViewRow::Note) {
+        if (vr.first >= 0 && vr.first < rows_.size()) moveNoteTo(rows_[vr.first].id, to);
+        return;
+    }
     const int index = insertIndexForView(to);
     // Több kijelölt sor húzása: mind együtt mozog.
     if (vr.kind == ViewRow::Item) {
@@ -4228,7 +4385,19 @@ void MainWindow::playlistContextMenu(const QPoint &pos)
         }
     }
     table_->setCurrentCell(v, 0);
-    if (vr.kind == ViewRow::Hour || vr.kind == ViewRow::Wave || vr.kind == ViewRow::Note) return;
+    if (vr.kind == ViewRow::Note) {
+        table_->selectRow(v);
+        QMenu menu(this);
+        menu.addAction(TR("Jegyzet kivágása"), QKeySequence::Cut, this, [this] { copyNote(true); });
+        menu.addAction(TR("Jegyzet másolása"), QKeySequence::Copy, this, [this] { copyNote(false); });
+        menu.addAction(TR("Jegyzet beillesztése ide (hozzáfűzés)"), QKeySequence::Paste, this, &MainWindow::pasteNote)->setEnabled(!noteClip_.isEmpty());
+        menu.addSeparator();
+        QAction *del = menu.addAction(TR("Jegyzet törlése"), this, &MainWindow::removeSelected);
+        del->setProperty("danger", true);
+        menu.exec(table_->viewport()->mapToGlobal(pos));
+        return;
+    }
+    if (vr.kind == ViewRow::Hour || vr.kind == ViewRow::Wave) return;
     QMenu menu(this);
     if (vr.kind == ViewRow::Header) {
         const int g = rows_[vr.first].groupId;
@@ -4288,6 +4457,8 @@ void MainWindow::playlistContextMenu(const QPoint &pos)
             if (row.parked) menu.addAction(TR("Visszaállítás (újra szól)"), this, [this] { parkSelected(false); });
             else menu.addAction(TR("Kihagyás, a helyén marad"), this, [this] { parkSelected(true); });
         }
+        if (!noteClip_.isEmpty() && noteTargetOk(vr.row))
+            menu.addAction(TR("Jegyzet beillesztése az elem elé"), QKeySequence::Paste, this, &MainWindow::pasteNote);
         menu.addAction(TR("Törlés a playlistből"), this, &MainWindow::removeSelected);
     }
     menu.exec(table_->viewport()->mapToGlobal(pos));
@@ -4692,6 +4863,12 @@ void MainWindow::sweepParked()
 
 void MainWindow::removeSelected()
 {
+    if (const int noteId = selectedNoteRowId(); noteId >= 0) {
+        PlaylistUndo undo(this, TR("jegyzet törlése"));
+        setRowNote(noteId, QString());
+        say(TR("A jegyzet törölve."));
+        return;
+    }
     PlaylistUndo undo(this, TR("törlés"));
     if (const QVector<int> ids = selectedRowIds(); ids.size() > 1) {
         // Több kijelölt sor: a lement és az adásban lévő sorok maradnak.
@@ -4898,7 +5075,7 @@ void MainWindow::refreshTable()
     qint64 pendingFrames = 0;
     int waiting = 0;
     int selectRow = -1;
-    QFont mono("IBM Plex Mono");
+    QFont mono(theme::baseFamily());
     mono.setPixelSize(12);
     QFont bold = table_->font();
     bold.setWeight(QFont::DemiBold);
@@ -4918,7 +5095,14 @@ void MainWindow::refreshTable()
                     table_->setItem(v, c, item);
                 }
                 item->setText(QString());
-                item->setFlags(Qt::ItemIsEnabled);           // nem jelölhető ki
+                // Az óra és az átmenet sora nem jelölhető ki; a jegyzetsor igen (mozgatás, törlés, kivágás, másolás).
+                if (vr.kind == ViewRow::Note && vr.first >= 0 && vr.first < rows_.size()) {
+                    item->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsDragEnabled);
+                    item->setData(kNoteRowRole, rows_[vr.first].id);
+                } else {
+                    item->setFlags(Qt::ItemIsEnabled);
+                    item->setData(kNoteRowRole, QVariant());
+                }
                 item->setData(kRowIdRole, QVariant());
                 item->setData(kHeadIdRole, QVariant());
             }
@@ -6907,7 +7091,7 @@ QWidget *MainWindow::buildSelectionBar()
     selCount_->setObjectName("selCount");
     selTotal_ = new QLabel;
     selTotal_->setObjectName("selTotal");
-    QFont mono(QStringLiteral("IBM Plex Mono"));
+    QFont mono(theme::baseFamily());
     mono.setPixelSize(12);
     selTotal_->setFont(mono);
     selKept_ = new QLabel;

@@ -612,7 +612,7 @@ void RemoteEditorWindow::rebuildTable()
     QSet<int> customFrom;
     for (auto it = custom.begin(); it != custom.end(); ++it) customFrom.insert(it.value());
     table_->setRowCount(rows_.size());
-    QFont mono("IBM Plex Mono");
+    QFont mono(theme::baseFamily());
     mono.setPixelSize(12);
     int select = -1;
     for (int i = 0; i < rows_.size(); ++i) {

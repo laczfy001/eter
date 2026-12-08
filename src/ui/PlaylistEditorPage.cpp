@@ -391,7 +391,7 @@ bool PlaylistEditorPage::confirmDiscard()
 void PlaylistEditorPage::refreshTable()
 {
     table_->setRowCount(items_.size());
-    QFont mono("IBM Plex Mono");
+    QFont mono(theme::baseFamily());
     mono.setPixelSize(12);
     for (int r = 0; r < items_.size(); ++r) {
         const Item &it = items_[r];

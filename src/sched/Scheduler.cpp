@@ -18,12 +18,13 @@ struct Picker {
     QHash<QString, qint64> artistLast;
     qint64 artistGap = 0, titleGap = 0;
     QString artistSeparators = artists::defaultSeparators();
+    QString artistGroups;                          // előadócsoportok (artist_groups)
     mutable QHash<int, QStringList> artistNames;   // elem → előadói (az elválasztók szerint szétszedve)
 
     const QStringList &namesOf(const Item &it) const
     {
         auto f = artistNames.find(it.id);
-        if (f == artistNames.end()) f = artistNames.insert(it.id, artists::split(it.artist, artistSeparators));
+        if (f == artistNames.end()) f = artistNames.insert(it.id, artists::split(it.artist, artistSeparators, artistGroups));
         return *f;
     }
     GenerateResult *result = nullptr;
@@ -409,6 +410,7 @@ GenerateResult Scheduler::generateHours(QVector<QDateTime> hours, const QDateTim
     picker.artistGap = db_->setting("artist_separation_min", "90").toLongLong() * 60;
     picker.titleGap = db_->setting("title_separation_min", "240").toLongLong() * 60;
     picker.artistSeparators = db_->setting("artist_separators", artists::defaultSeparators());
+    picker.artistGroups = db_->setting("artist_groups", "");
     picker.slowMax = db_->setting("rule_slow_max", "0").toInt();
     picker.energyJump = db_->setting("rule_energy_jump", "0").toInt();
     picker.bpmJumpPct = db_->setting("rule_bpm_jump_pct", "0").toInt();

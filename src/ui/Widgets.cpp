@@ -262,7 +262,7 @@ void CountdownOverlay::paintEvent(QPaintEvent *)
     p.setBrush(bg);
     p.drawRoundedRect(r, 14, 14);
 
-    QFont big(QStringLiteral("IBM Plex Mono"));
+    QFont big(theme::baseFamily());
     big.setPixelSize(62);
     big.setWeight(QFont::Bold);
     p.setFont(big);

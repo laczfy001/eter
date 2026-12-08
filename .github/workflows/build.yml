@@ -169,7 +169,16 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Install dependencies
-        run: brew install cmake ninja lame libvorbis libogg mpg123 libsodium nasm
+        # A Homebrew párhuzamos letöltésnél néha „File exists … .cellar/…” hibával áll meg, miközben a csomag fel is kerül;
+        # ezért újrapróbáljuk, és a végén ellenőrizzük, hogy minden tényleg telepítve van.
+        run: |
+          pkgs="cmake ninja lame libvorbis libogg mpg123 libsodium nasm"
+          for attempt in 1 2 3; do
+            brew install $pkgs && break
+            echo "brew install failed (attempt $attempt), retrying..."
+            sleep 10
+          done
+          brew list $pkgs > /dev/null
 
       # A hivatalos Qt (nem a Homebrew-é): az régebbi macOS-en is fut, nem csak azon, amin a GitHub éppen fordít.
       - name: Install Qt

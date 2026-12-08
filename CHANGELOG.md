@@ -1,6 +1,40 @@
 # Changelog
 
+## 0.60.0
+- **Artist groups** (roadmap): *Scheduler > Artist separators > Artist groups...* lets you list bands together with their members
+  as solo artists (one group per line, names separated by ";", e.g. "Queen; Freddie Mercury; Brian May"). All names in a group
+  count as the same artist, so the band and its members do not play back to back within the "Artist again" time. This applies
+  to the schedule generator and to the gap filling before a fixed time. Groups that share a name are merged.
+- The editor can **suggest members from MusicBrainz**: put the cursor on a line, press the button and the members (or, for a
+  solo artist, the bands) are appended to the line for you to check. It is the only thing in this window that goes to the
+  internet, and only when you press the button.
+
+## 0.59.1
+- **Fonts**: the application font is now **Segoe UI on Windows** (the bundled IBM Plex Sans on macOS and Linux, or when Segoe UI
+  is missing). Changing the font size (Settings > Appearance) only changes the size and always keeps this family.
+- **Numbers no longer use a separate font** (the monospaced IBM Plex Mono is gone): times, counters, the clock, the library
+  and the playlist all use the application font. The playlist can still have its own font in Settings.
+
+## 0.59.0
+- **Note rows now behave like any other row** (the "Note" item of the hour templates, shown above an item): click one to
+  select it, **drag** it onto another item (it goes in front of the first stand-alone item below the drop mark; if that item
+  already has a note the text is appended), **Delete** removes it, **Ctrl+X** cuts and **Ctrl+C** copies it (also to the system
+  clipboard as text), and **Ctrl+V** pastes it onto the selected item (appended if the item already has a note). The right-click
+  menu offers the same. Everything can be undone with Ctrl+Z. Notes can only sit in front of stand-alone items, because the
+  notes of items inside a block are not shown. Before this the note row could not even be selected.
+
+## 0.58.0
+- **Loaded and playing items take the player's colour on the whole row**, in all three playlist views (normal, compact, card), not
+  just the strip on the left: the item on air, the standby item and the loaded item are tinted with the colour of their player
+  (A/B/C; Settings > Appearance). The strength still tells them apart (on air strongest, leaving and loaded lighter), as do the
+  status texts. In the card view the time rail of the playing item uses the player's colour too.
+
+## 0.57.1
+- The "new version available" window now has a plain **Download** button that opens the Releases section of the website
+  (https://eter.co.hu/#releases) instead of the GitHub release page.
+
 ## 0.57.0
+- Build: the macOS dependency install retries when Homebrew stops with a transient "File exists" error (seen on the Intel runner) and then verifies every package is installed.
 - **Release notes from the changelog**: the GitHub release page now lists everything that changed since the previous release (taken from this file), written by the build workflow, instead of an automatic "full changelog" link (`scripts/release_notes.py`).
 - **Automatic speech recording** (roadmap, off by default): Settings > Recording (logger) > *Automatic speech recording*.
   Saves the on-air sound (microphone included) to separate MP3 files ("Beszed-date-time.mp3") in one folder, only while the

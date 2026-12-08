@@ -13,6 +13,7 @@
 #include <sodium.h>
 #include <QCryptographicHash>
 #include "ui/MainWindow.h"
+#include "ui/ArtistGroupsDialog.h"
 #include "ui/Splash.h"
 #include "core/BadFiles.h"
 #include "stream/StreamManager.h"
@@ -3253,6 +3254,49 @@ int main(int argc, char **argv)
                 QApplication::exit(0);
             });
         });
+    }
+    if (qEnvironmentVariableIsSet("ETER_GROUPS_TEST")) {
+        // Fejlesztéshez: előadócsoportok. Az elválasztás és a MusicBrainz-javaslat (ETER_MB_URL = kamu szerver).
+        const QString g = QStringLiteral("Queen; Freddie Mercury; Brian May\n# megjegyzés\nWham!; George Michael\nBrian May; Smile");
+        const QString sp = artists::defaultSeparators();
+        for (const char *a : {"Queen", "Freddie Mercury", "freddie mercury feat. David Bowie", "Smile", "George Michael", "Wham!", "Ismeretlen"})
+            std::printf("„%s” → %s\n", a, qPrintable(artists::split(QString::fromUtf8(a), sp, g).join(" | ")));
+        std::printf("csoportok nélkül: %s\n", qPrintable(artists::split("Freddie Mercury", sp).join(" | ")));
+        auto *dlg = new ArtistGroupsDialog(&db, nullptr);
+        dlg->setTextForTest(QStringLiteral("Test Band\nMásik; Valaki"));
+        QTimer::singleShot(100, dlg, [dlg] { dlg->suggestForTest(); });
+        QTimer::singleShot(4500, [dlg] {
+            std::printf("szöveg:\n%s\nállapot: %s\n", qPrintable(dlg->textForTest()), qPrintable(dlg->statusForTest()));
+            std::fflush(stdout);
+            QApplication::exit(0);
+        });
+        return app.exec();
+    }
+    if (qEnvironmentVariableIsSet("ETER_NOTE_TEST")) {
+        // Fejlesztéshez: jegyzetsor műveletei (ETER_NOTE_TEST = mappa, benne Dal0..Dal4.mp3).
+        const QString dir = qEnvironmentVariable("ETER_NOTE_TEST");
+        const int music = db.addCategory(QStringLiteral("Zene"), "music", "#5cb0ff");
+        QVector<int> songs;
+        for (int k = 0; k < 5; ++k) {
+            Item it;
+            it.categoryId = music;
+            it.path = dir + QStringLiteral("/Dal%1.mp3").arg(k);
+            it.title = QStringLiteral("Dal%1").arg(k + 1);
+            it.durationMs = 20000;
+            songs << db.addItem(it);
+        }
+        db.notifyItemsChanged();
+        const QDateTime now = eter::now().addSecs(3600);
+        int key = 0;
+        const int pl = db.playlistFor(now.date(), now.time().hour(), &key);
+        for (int id : songs) db.addEntry(pl, id, "manual", -1);
+        window.reloadPlaylistForTest();
+        QTimer::singleShot(500, &window, [&window] {
+            std::printf("%s\n", qPrintable(window.noteTestForTest()));
+            std::fflush(stdout);
+            QApplication::exit(0);
+        });
+        return app.exec();
     }
     if (qEnvironmentVariableIsSet("ETER_GAP2_TEST")) {
         // Fejlesztéshez: két fix elem egymás után, köztük hiány (mint egy negyedóránkénti azonosító), kitöltés bekapcsolva.

@@ -248,7 +248,7 @@ void MixPreview::paintEvent(QPaintEvent *)
 
     QFont small = font();
     small.setPixelSize(11);
-    QFont mono(QStringLiteral("IBM Plex Mono"));
+    QFont mono(theme::baseFamily());
     mono.setPixelSize(10);
 
     // Idővonal: 2 mp-enként, a mix ponthoz képest.

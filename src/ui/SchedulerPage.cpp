@@ -5,6 +5,7 @@
 #include <QMessageBox>
 #include "Library.h"
 #include "core/ArtistSplit.h"
+#include "ArtistGroupsDialog.h"
 #include "Theme.h"
 
 #include <QApplication>
@@ -1109,6 +1110,12 @@ QWidget *SchedulerPage::buildClockPanel()
         sepRow->addWidget(l);
         sepRow->addWidget(e, 1);
         sepRow->addWidget(reset);
+        auto *groupsBtn = new QToolButton;
+        groupsBtn->setText(TR("Előadócsoportok…"));
+        groupsBtn->setObjectName("artistGroupsButton");
+        groupsBtn->setToolTip(TR("Zenekar és tagjai szólóban: egy csoport minden neve egy előadónak számít az „Előadó újra” időnél."));
+        connect(groupsBtn, &QToolButton::clicked, this, [this] { ArtistGroupsDialog(db_, this).exec(); });
+        sepRow->addWidget(groupsBtn);
         rl->addLayout(sepRow);
         connect(e, &QLineEdit::editingFinished, this, [this, e] {
             db_->setSetting("artist_separators", e->text().simplified());
@@ -1475,7 +1482,7 @@ void SchedulerPage::reloadSlots(int selectSlotId)
     qint64 total = 0;
     bool hasFill = false;
     int selectRow = -1;
-    QFont mono("IBM Plex Mono");
+    QFont mono(theme::baseFamily());
     mono.setPixelSize(12);
     for (int r = 0; r < slots_.size(); ++r) {
         const ClockSlot &s = slots_[r];

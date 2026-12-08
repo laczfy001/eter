@@ -427,7 +427,7 @@ void MixTimeline::paintEvent(QPaintEvent *)
     }
 
     // Vonalzó: a kijelölt átmenet mix pontjához viszonyított másodpercek
-    QFont mono("IBM Plex Mono");
+    QFont mono(theme::baseFamily());
     mono.setPixelSize(11);
     p.setFont(mono);
     const qint64 zero = clipStart(active_ + 1);
@@ -1950,7 +1950,7 @@ void MixEditorPage::refreshTable()
 {
     const QHash<int, int> custom = db_->transitionPairs();
     table_->setRowCount(pairs_.size());
-    QFont mono("IBM Plex Mono");
+    QFont mono(theme::baseFamily());
     mono.setPixelSize(12);
     const int cur = currentIndex();
     for (int r = 0; r < pairs_.size(); ++r) {

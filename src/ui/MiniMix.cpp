@@ -109,7 +109,7 @@ void MiniMixCanvas::paintEvent(QPaintEvent *)
     const QRectF inLane = inRect();
 
     // Időskála a kimenő elem idejében
-    QFont mono("IBM Plex Mono");
+    QFont mono(theme::baseFamily());
     mono.setPixelSize(10);
     p.setFont(mono);
     p.setPen(theme::c("#4a5160"));

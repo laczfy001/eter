@@ -244,7 +244,7 @@ void MarkerWave::paintEvent(QPaintEvent *)
     }
 
     // Időskála
-    QFont mono("IBM Plex Mono");
+    QFont mono(theme::baseFamily());
     mono.setPixelSize(10);
     p.setFont(mono);
     if (durMs_ > 0) {
@@ -646,7 +646,7 @@ ItemEditorDialog::ItemEditorDialog(Database *db, eter::Engine *engine, int itemI
     play_->setMinimumWidth(140);
     play_->setToolTip(TR("Lejátszás az előhallgatás kimenetén a hullámformán kijelölt ponttól (vagy a cue in-től) · Szóköz"));
     pos_ = new QLabel;
-    QFont mono("IBM Plex Mono");
+    QFont mono(theme::baseFamily());
     mono.setPixelSize(13);
     pos_->setFont(mono);
     // Kattintás a hullámformán: alapból csak kijelöli a pontot (a lejátszás a gombbal vagy Szóközzel indul onnan).

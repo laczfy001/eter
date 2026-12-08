@@ -17,6 +17,9 @@ signals:
     void escapePressed();                                  // Esc: a kijelölés megszüntetése (ha van, aki kezeli)
     void selectAllPressed();                               // Ctrl+A: a várakozó sorok kijelölése (ha van, aki kezeli)
     void spacePressed();
+    void copyPressed();                                    // Ctrl+C / Ctrl+X / Ctrl+V (ha van, aki kezeli)
+    void cutPressed();
+    void pastePressed();
     void viewGeometryChanged();                            // görgetés, átméretezés: a ráhelyezett elemek igazítása
 
 protected:

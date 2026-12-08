@@ -112,6 +112,12 @@ void PlaylistTable::keyPressEvent(QKeyEvent *e)
         emit escapePressed();
     else if (e->matches(QKeySequence::SelectAll) && isSignalConnected(QMetaMethod::fromSignal(&PlaylistTable::selectAllPressed)))
         emit selectAllPressed();
+    else if (e->matches(QKeySequence::Copy) && isSignalConnected(QMetaMethod::fromSignal(&PlaylistTable::copyPressed)))
+        emit copyPressed();
+    else if (e->matches(QKeySequence::Cut) && isSignalConnected(QMetaMethod::fromSignal(&PlaylistTable::cutPressed)))
+        emit cutPressed();
+    else if (e->matches(QKeySequence::Paste) && isSignalConnected(QMetaMethod::fromSignal(&PlaylistTable::pastePressed)))
+        emit pastePressed();
     else if (e->key() == Qt::Key_Home && e->modifiers() == Qt::NoModifier && isSignalConnected(QMetaMethod::fromSignal(&PlaylistTable::homePressed)))
         emit homePressed();
     else QTableWidget::keyPressEvent(e);

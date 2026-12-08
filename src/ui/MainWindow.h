@@ -135,6 +135,7 @@ public:
     void reloadPlaylistForTest() { syncRowsFromDb(); reconcile(); refreshTable(); }
     void setAutoMixForTest(bool on) { autoMix_ = on; }
     void clearListForTest() { clearList(false); }
+    QString noteTestForTest();      // jegyzetsor: kijelölés, kivágás, beillesztés, áthúzás, törlés
     void refreshTableForTest() { updateStartTimes(); }
     void parkSelectedForTest(bool park) { parkSelected(park); }
     QString adjustReportForTest();   // a pontos időre igazítás terve a következő fix pontra (MainWindowTiming.cpp)
@@ -353,6 +354,14 @@ private:
     void onPlayerEjected(int player);
     void syncRowStates();
     void removeSelected();
+    // Jegyzetsor: az alatta álló elem felirata; mozgatható, törölhető, kivágható, másolható.
+    int selectedNoteRowId() const;                       // a kijelölt jegyzetsor elemének azonosítója, vagy -1
+    void copyNote(bool cut);
+    void pasteNote();
+    void setRowNote(int rowId, const QString &note);
+    bool noteTargetOk(int rowIndex) const;
+    void moveNoteTo(int rowId, int toView);
+    QString noteClip_;
     void deleteKey(bool shift);           // Delete / Shift+Delete: a beállítás szerint törlés vagy kihagyás
     void parkSelected(bool park);         // kihagyás a helyén (park) vagy visszaállítás
     void parkRows(const QVector<int> &ids, bool park);

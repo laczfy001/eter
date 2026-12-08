@@ -168,6 +168,7 @@ QVector<Item> MainWindow::fillPool(int fixRowId, int categoryId, const QSet<int>
         QHash<int, QVector<qint64>> times;   // elem → mikor szól (mp)
         QSet<QString> nearArtists;
         const QString seps = db_->setting("artist_separators", artists::defaultSeparators());
+        const QString groups = db_->setting("artist_groups", "");
         for (int i = 0; i < rows_.size(); ++i) {
             const Row &r = rows_[i];
             if (r.state == Row::Playing) times[r.item.id] << (r.startedAt.isValid() ? r.startedAt : now).toSecsSinceEpoch();
@@ -175,14 +176,14 @@ QVector<Item> MainWindow::fillPool(int fixRowId, int categoryId, const QSet<int>
             else if (r.state == Row::Pending || r.state == Row::Cued)
                 times[r.item.id] << plannedStart_.value(r.id, fixRow ? fixRow->fixedAt : now).toSecsSinceEpoch();
             if (i < at && i >= at - 4)
-                for (const QString &a : artists::split(r.item.artist, seps)) nearArtists.insert(a);
+                for (const QString &a : artists::split(r.item.artist, seps, groups)) nearArtists.insert(a);
         }
         struct Cand { Item item; qint64 nearest; };
         QVector<Cand> all;
         for (const Item &it : const_cast<Database *>(db_)->items()) {
             if (it.categoryId != categoryId || !it.enabled || it.airMs() <= 0 || missingItems_.contains(it.id) || avoidItems.contains(it.id)) continue;
             if (const qint64 t = removedByHand_.value(it.id); t && QDateTime::currentMSecsSinceEpoch() - t < 2 * 3600 * 1000LL) continue;
-            if (const QStringList names = artists::split(it.artist, seps);
+            if (const QStringList names = artists::split(it.artist, seps, groups);
                 std::any_of(names.begin(), names.end(), [&](const QString &a) { return nearArtists.contains(a); }))
                 continue;
             qint64 nearest = std::numeric_limits<qint64>::max();
@@ -262,8 +263,9 @@ MainWindow::AdjustPlan MainWindow::planAdjust(int fixRowId, qint64 diffMs, int c
     const QVector<Item> pool = fillPool(fixRowId, categoryId, avoidItems);
     const int n = int(pool.size()), n3 = std::min(n, 40);
     const QString seps = db_->setting("artist_separators", artists::defaultSeparators());
+    const QString groups = db_->setting("artist_groups", "");
     QVector<QStringList> poolArtists;
-    for (const Item &it : pool) poolArtists << artists::split(it.artist, seps);
+    for (const Item &it : pool) poolArtists << artists::split(it.artist, seps, groups);
     auto distinct = [&](int a, int b) { return !artists::shareAny(poolArtists[a], poolArtists[b]); };
 
     // A zenei folyam szabályai (tempó, hangnem, energia): a kivétel és a beszúrás által keletkező új szomszédságokra.

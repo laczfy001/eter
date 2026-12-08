@@ -85,7 +85,7 @@ void MainWindow::showUpdateDialog()
     auto *buttons = new QHBoxLayout;
     auto *skip = new QPushButton(TR("Erről a verzióról ne szólj"));
     auto *later = new QPushButton(TR("Később"));
-    auto *download = new QPushButton(TR("Letöltés a GitHubról"));
+    auto *download = new QPushButton(TR("Letöltés"));
     download->setProperty("accent", true);
     download->setDefault(true);
     buttons->addWidget(skip);
@@ -99,8 +99,9 @@ void MainWindow::showUpdateDialog()
         dlg->close();
     });
     connect(later, &QPushButton::clicked, dlg, &QDialog::close);
-    connect(download, &QPushButton::clicked, dlg, [dlg, url = r.url] {
-        QDesktopServices::openUrl(QUrl(url));
+    connect(download, &QPushButton::clicked, dlg, [dlg] {
+        // A letöltés a weboldal Releases részén nyílik meg (rögzített cím: a kiadás-fájl nem írhatja át).
+        QDesktopServices::openUrl(QUrl(QStringLiteral("https://eter.co.hu/#releases")));
         dlg->close();
     });
     dlg->show();

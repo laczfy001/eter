@@ -353,7 +353,7 @@ QVariant LibraryModel::data(const QModelIndex &index, int role) const
         // Csak az automatikus felismerés javaslata: halványan, dőlten (a hangtárban vagy a szerkesztőben elfogadható).
         if (role == Qt::ForegroundRole) return theme::c("#8a93a0");
         if (role == Qt::FontRole && it->autoIntroMs > 0) {
-            QFont mono("IBM Plex Mono");
+            QFont mono(theme::baseFamily());
             mono.setPixelSize(12);
             mono.setItalic(true);
             return mono;
@@ -363,7 +363,7 @@ QVariant LibraryModel::data(const QModelIndex &index, int role) const
     }
     if (role == Qt::TextAlignmentRole && c >= 3) return int((c >= 7 && c != 9 ? Qt::AlignLeft : Qt::AlignRight) | Qt::AlignVCenter);
     if (role == Qt::FontRole && c >= 3) {
-        QFont mono("IBM Plex Mono");
+        QFont mono(theme::baseFamily());
         mono.setPixelSize(12);
         return mono;
     }
@@ -1867,7 +1867,7 @@ void LibraryPanel::reloadLog()
             it->setText(cells[c]);
             it->setTextAlignment(int((c == 4 ? Qt::AlignRight : Qt::AlignLeft) | Qt::AlignVCenter));
             if (c == 0) it->setData(Qt::UserRole, l.itemId);
-            if (c == 0 || c == 4) it->setFont(QFont("IBM Plex Mono", 9));
+            if (c == 0 || c == 4) it->setFont(QFont(theme::baseFamily(), 9));
             it->setForeground(c == 2 || c == 3 ? theme::c("#9aa3af") : theme::c("#e6e9ee"));
         }
     }

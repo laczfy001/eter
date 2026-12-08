@@ -65,7 +65,7 @@ QCheckBox { spacing: 8px; }
 QCheckBox::indicator { width: 16px; height: 16px; border: 1px solid #6b7380; border-radius: 3px; background: #121418; }
 QCheckBox::indicator:checked { background: @ACC@; border-color: @ACC@; }
 QTableView#weekGrid { gridline-color: #121418; font-size: 11px; }
-QTableView#weekGrid QHeaderView::section:vertical { padding: 0 6px; border: 0; font-family: "IBM Plex Mono"; }
+QTableView#weekGrid QHeaderView::section:vertical { padding: 0 6px; border: 0; }
 QSpinBox, QTimeEdit, QDoubleSpinBox { min-height: 26px; }
 QRadioButton { spacing: 8px; }
 QRadioButton::indicator { width: 14px; height: 14px; border: 1px solid #6b7380; border-radius: 8px; background: #121418; }
@@ -90,17 +90,17 @@ QLabel#muted { color: #9aa3af; }
 QLabel#small { color: #9aa3af; font-size: 12px; }
 QLabel#panelTitle { font-size: 14px; font-weight: 600; }
 QLabel#trackTitle { font-size: 17px; font-weight: 600; }
-QLabel#bigTime { font-family: "IBM Plex Mono"; font-size: 34px; font-weight: 500; }
+QLabel#bigTime { font-size: 34px; font-weight: 500; }
 QLabel#bigTime[onair="true"] { color: @ACC@; }
-QLabel#clock { font-family: "IBM Plex Mono"; font-size: 32px; font-weight: 500; }
-QLabel#intro { font-family: "IBM Plex Mono"; font-size: 13px; font-weight: 500; color: #8cc8ff; min-height: 18px; }
+QLabel#clock { font-size: 32px; font-weight: 500; }
+QLabel#intro { font-size: 13px; font-weight: 500; color: #8cc8ff; min-height: 18px; }
 QLabel#intro[live="true"] { font-size: 15px; font-weight: 600; color: #121418; background: #5cb0ff; border-radius: 3px; padding: 0 6px; }
-QLabel#mono { font-family: "IBM Plex Mono"; color: #c9ced6; }
-QLabel#badge1 { font-family: "IBM Plex Mono"; font-weight: 600; background: @PA@; color: @ONPA@; border-radius: 3px; padding: 1px 7px; }
-QLabel#badge2 { font-family: "IBM Plex Mono"; font-weight: 600; background: @PB@; color: @ONPB@; border-radius: 3px; padding: 1px 7px; }
-QLabel#badge3 { font-family: "IBM Plex Mono"; font-weight: 600; background: @PC@; color: @ONPC@; border-radius: 3px; padding: 1px 7px; }
-QLabel#vtChip { font-family: "IBM Plex Mono"; font-size: 11px; font-weight: 700; background: #f472b6; color: #1a0b14; border-radius: 9px; padding: 1px 9px; }
-QLabel#badgeP { font-family: "IBM Plex Mono"; font-weight: 600; background: #3a4150; color: #e8eaed; border-radius: 3px; padding: 1px 7px; }
+QLabel#mono { color: #c9ced6; }
+QLabel#badge1 { font-weight: 600; background: @PA@; color: @ONPA@; border-radius: 3px; padding: 1px 7px; }
+QLabel#badge2 { font-weight: 600; background: @PB@; color: @ONPB@; border-radius: 3px; padding: 1px 7px; }
+QLabel#badge3 { font-weight: 600; background: @PC@; color: @ONPC@; border-radius: 3px; padding: 1px 7px; }
+QLabel#vtChip { font-size: 11px; font-weight: 700; background: #f472b6; color: #1a0b14; border-radius: 9px; padding: 1px 9px; }
+QLabel#badgeP { font-weight: 600; background: #3a4150; color: #e8eaed; border-radius: 3px; padding: 1px 7px; }
 
 QLabel#pill { font-size: 11px; font-weight: 600; letter-spacing: 1px; border-radius: 9px; padding: 1px 9px; border: 1px solid #454b57; color: #9aa3af; }
 QLabel#pill[state="ready"] { border: 1px solid #5cb0ff; color: #bfe0ff; }
@@ -161,6 +161,17 @@ static void applyPalette(QApplication &app)
 static void installCssMapper(QApplication &app);
 static void drawCheck();
 
+QString baseFamily()
+{
+    static const QString fam = [] {
+#ifdef Q_OS_WIN
+        if (QFontDatabase::families().contains(QStringLiteral("Segoe UI"))) return QStringLiteral("Segoe UI");
+#endif
+        return QStringLiteral("IBM Plex Sans");
+    }();
+    return fam;
+}
+
 void apply(QApplication &app)
 {
     loadColors();
@@ -169,7 +180,7 @@ void apply(QApplication &app)
                           ":/fonts/IBMPlexMono-Medium.ttf", ":/fonts/IBMPlexMono-SemiBold.ttf"})
         QFontDatabase::addApplicationFont(f);
 
-    QFont font("IBM Plex Sans");
+    QFont font(baseFamily());
     font.setPixelSize(fontPx());
     app.setFont(font);
 
@@ -733,6 +744,7 @@ void reapply()
     loadColors();
     if (auto *app = qobject_cast<QApplication *>(QCoreApplication::instance())) {
         QFont f = app->font();
+        f.setFamily(baseFamily());          // a méret állítása a betűcsaládot nem változtatja
         f.setPixelSize(fontPx());
         app->setFont(f);
         drawCheck();

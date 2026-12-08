@@ -105,7 +105,7 @@ public:
         code_->setObjectName("pairCode");
         code_->setAlignment(Qt::AlignCenter);
         code_->setTextInteractionFlags(Qt::TextSelectableByMouse);
-        QFont f(QStringLiteral("IBM Plex Mono"));
+        QFont f(theme::baseFamily());
         f.setPixelSize(28);
         f.setBold(true);
         code_->setFont(f);

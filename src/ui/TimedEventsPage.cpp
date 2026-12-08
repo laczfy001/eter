@@ -290,7 +290,7 @@ void TimedEventsPage::reload(int selectId)
     const QDateTime now = eter::now();
     table_->blockSignals(true);
     table_->setRowCount(events_.size());
-    QFont mono("IBM Plex Mono");
+    QFont mono(theme::baseFamily());
     mono.setPixelSize(12);
     int select = -1;
     for (int r = 0; r < events_.size(); ++r) {

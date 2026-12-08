@@ -830,7 +830,7 @@ StreamPage::StreamPage(StreamManager *mgr, eter::Engine *engine, QWidget *parent
         log_->setReadOnly(true);
         log_->setMaximumBlockCount(200);
         log_->setFixedHeight(96);
-        log_->setStyleSheet(QStringLiteral("QPlainTextEdit { font-family: 'IBM Plex Mono', monospace; font-size: 12px; background: #121418; }"));
+        log_->setStyleSheet(QStringLiteral("QPlainTextEdit { font-size: 12px; background: #121418; }"));
         v->addWidget(log_);
     }
     er->addWidget(bottom);
@@ -949,7 +949,7 @@ void StreamPage::rebuildCards()
         r1->addWidget(c.pill);
         v->addLayout(r1);
         c.server = new QLabel;
-        c.server->setStyleSheet(QStringLiteral("font-family: 'IBM Plex Mono', monospace; font-size: 11px; color: #c9ced6; background: transparent;"));
+        c.server->setStyleSheet(QStringLiteral("font-size: 11px; color: #c9ced6; background: transparent;"));
         v->addWidget(c.server);
         auto *chips = new QHBoxLayout;
         chips->setSpacing(5);
