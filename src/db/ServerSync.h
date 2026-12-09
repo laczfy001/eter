@@ -51,6 +51,8 @@ struct ServerInfo {
     QString writerId, writerName;
     qint64 heartbeat = 0;       // az író gép utolsó jelentkezése (unix mp)
     qint64 items = 0;           // a hangtár elemei a szerveren
+    qint64 connectMs = 0;       // a kapcsolódás ideje (az illesztő betöltésével együtt)
+    qint64 queryMs = 0;         // a lekérdezések ideje
 };
 
 // A kapcsolat megnyitása a megadott néven (a hívó szálában használható). Üres: rendben, különben a hiba szövege.

@@ -1,4 +1,7 @@
 #include "core/ErrorLog.h"
+#include <chrono>
+#include <thread>
+#include <atomic>
 
 #include "core/CrashReport.h"
 #include "i18n.h"
@@ -99,7 +102,7 @@ QElapsedTimer &startupClock()
     if (!t.isValid()) t.start();
     return t;
 }
-QStringList g_startupSteps;
+QList<QPair<const char *, qint64>> g_startupSteps;   // lépés (fordítatlanul: a nyelv még nem biztos, hogy be van állítva) és ideje
 qint64 g_startupLast = 0;
 bool g_startupDone = false;
 void (*g_startupObserver)(const char *) = nullptr;
@@ -357,6 +360,40 @@ bool active() { return g_active; }
 
 void setStartupObserver(void (*observer)(const char *step)) { g_startupObserver = observer; }
 
+namespace {
+void (*g_startupPump)() = nullptr;
+QElapsedTimer g_pumpClock;
+} // namespace
+
+void setStartupPump(void (*pump)()) { g_startupPump = pump; }
+
+void startupKeepAlive()
+{
+    if (!g_startupPump) return;
+    if (g_pumpClock.isValid() && g_pumpClock.elapsed() < 100) return;
+    g_pumpClock.restart();
+    g_startupPump();
+}
+
+void startupRun(const std::function<void()> &job)
+{
+    if (!g_startupPump) {
+        job();
+        return;
+    }
+    std::atomic_bool done{false};
+    std::thread t([&] {
+        job();
+        done = true;
+    });
+    while (!done) {
+        g_pumpClock.invalidate();
+        startupKeepAlive();
+        std::this_thread::sleep_for(std::chrono::milliseconds(40));
+    }
+    t.join();
+}
+
 void startupMark(const char *step)
 {
     if (g_startupDone) return;
@@ -364,7 +401,7 @@ void startupMark(const char *step)
     const qint64 now = startupClock().elapsed();
     const qint64 d = now - g_startupLast;
     g_startupLast = now;
-    if (d >= 300) g_startupSteps << TR("%1 %2 mp").arg(TR(step)).arg(d / 1000.0, 0, 'f', 1);
+    if (d >= 300) g_startupSteps << qMakePair(step, d);
 }
 
 void startupDone()
@@ -375,7 +412,11 @@ void startupDone()
     if (g_startupObserver) g_startupObserver(nullptr);
     const qint64 total = startupClock().elapsed();
     const QString text = TR("Indulás: %1 mp").arg(total / 1000.0, 0, 'f', 1)
-                       + (g_startupSteps.isEmpty() ? QString() : QStringLiteral(" (") + g_startupSteps.join(QStringLiteral(", ")) + QStringLiteral(")"));
+                       + [] {
+                             QStringList parts;
+                             for (const auto &s : g_startupSteps) parts << TR("%1 %2 mp").arg(TR(s.first)).arg(s.second / 1000.0, 0, 'f', 1);
+                             return parts.isEmpty() ? QString() : QStringLiteral(" (") + parts.join(QStringLiteral(", ")) + QStringLiteral(")");
+                         }();
     write(total >= 8000 ? Warning : Info, QStringLiteral("Indítás"), text);
 }
 

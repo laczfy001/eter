@@ -1,4 +1,5 @@
 #include "i18n.h"
+#include "core/ErrorLog.h"
 #include "Database.h"
 #include <QSet>
 
@@ -418,6 +419,23 @@ bool Database::open(const QString &path, QString *err)
         }
         v = 23;
     }
+    if (v == 23) {
+        // 24. séma: cartwall testreszabása: a fal rácsmérete, gombonkénti szín és méret.
+        const char *const steps[] = {
+            "ALTER TABLE cartwalls ADD COLUMN cols INTEGER NOT NULL DEFAULT 4",
+            "ALTER TABLE cartwalls ADD COLUMN rows INTEGER NOT NULL DEFAULT 4",
+            "ALTER TABLE carts ADD COLUMN color TEXT NOT NULL DEFAULT ''",
+            "ALTER TABLE carts ADD COLUMN span_w INTEGER NOT NULL DEFAULT 1",
+            "ALTER TABLE carts ADD COLUMN span_h INTEGER NOT NULL DEFAULT 1",
+            "PRAGMA user_version = 24",
+        };
+        for (const char *s : steps)
+            if (!q.exec(QString::fromLatin1(s))) {
+                if (err) *err = TR("Az adatbázis frissítése nem sikerült: %1").arg(q.lastError().text());
+                return false;
+            }
+        v = 24;
+    }
     housekeeping();
     return true;
 }
@@ -674,9 +692,23 @@ int Database::addItem(const Item &item, QString *err)
 
 QVector<Item> Database::items()
 {
+    qint64 changes = -2, version = -2;
+    {
+        QSqlQuery s;
+        if (s.exec(QStringLiteral("SELECT total_changes()")) && s.next()) changes = s.value(0).toLongLong();
+        if (s.exec(QStringLiteral("PRAGMA data_version")) && s.next()) version = s.value(0).toLongLong();
+    }
+    if (changes >= 0 && version >= 0 && changes == itemsCacheChanges_ && version == itemsCacheVersion_) return itemsCache_;
     QVector<Item> out;
     QSqlQuery q(kItemSelect);
-    while (q.next()) out.push_back(readItem(q));
+    while (q.next()) {
+        out.push_back(readItem(q));
+        if ((out.size() & 4095) == 0) elog::startupKeepAlive();   // nagy hangtárnál az indítóképernyő életben marad
+    }
+    out.squeeze();
+    itemsCache_ = out;
+    itemsCacheChanges_ = changes;
+    itemsCacheVersion_ = version;
     return out;
 }
 
@@ -1081,8 +1113,10 @@ void Database::markEventFired(int id, qint64 occurrence, bool disable)
 QVector<Cartwall> Database::cartwalls()
 {
     QVector<Cartwall> out;
-    QSqlQuery q("SELECT id, name, COALESCE(color, '') FROM cartwalls ORDER BY position, id");
-    while (q.next()) out.push_back({q.value(0).toInt(), q.value(1).toString(), q.value(2).toString()});
+    QSqlQuery q("SELECT id, name, COALESCE(color, ''), cols, rows FROM cartwalls ORDER BY position, id");
+    while (q.next())
+        out.push_back({q.value(0).toInt(), q.value(1).toString(), q.value(2).toString(), std::clamp(q.value(3).toInt(), 1, 8),
+                       std::clamp(q.value(4).toInt(), 1, 8)});
     return out;
 }
 
@@ -1105,6 +1139,16 @@ void Database::updateCartwall(int id, const QString &name, const QString &color)
     run(q);
 }
 
+void Database::setCartwallGrid(int id, int cols, int rows)
+{
+    QSqlQuery q;
+    q.prepare("UPDATE cartwalls SET cols = ?, rows = ? WHERE id = ?");
+    q.addBindValue(std::clamp(cols, 1, 8));
+    q.addBindValue(std::clamp(rows, 1, 8));
+    q.addBindValue(id);
+    run(q);
+}
+
 void Database::deleteCartwall(int id)
 {
     QSqlQuery q;
@@ -1120,7 +1164,7 @@ QVector<Cart> Database::carts(int wallId)
     // Hangtárelemnél az útvonal és a hossz mindig a hangtárból jön; a felirat felülírható.
     q.prepare("SELECT c.slot, COALESCE(c.item_id, 0), COALESCE(i.file_path, c.file_path, ''), "
               "CASE WHEN c.label <> '' THEN c.label ELSE COALESCE(i.title, '') END, "
-              "COALESCE(i.duration_ms, c.duration_ms) "
+              "COALESCE(i.duration_ms, c.duration_ms), c.color, c.span_w, c.span_h "
               "FROM carts c LEFT JOIN items i ON i.id = c.item_id WHERE c.wall_id = ? ORDER BY c.slot");
     q.addBindValue(wallId);
     if (run(q))
@@ -1131,6 +1175,9 @@ QVector<Cart> Database::carts(int wallId)
             c.path = q.value(2).toString();
             c.label = q.value(3).toString();
             c.durationMs = q.value(4).toLongLong();
+            c.color = q.value(5).toString();
+            c.spanW = std::clamp(q.value(6).toInt(), 1, 2);
+            c.spanH = std::clamp(q.value(7).toInt(), 1, 2);
             out.push_back(c);
         }
     return out;
@@ -1139,15 +1186,20 @@ QVector<Cart> Database::carts(int wallId)
 void Database::setCart(int wallId, const Cart &cart)
 {
     QSqlQuery q;
-    q.prepare("INSERT INTO carts (wall_id, slot, item_id, file_path, label, duration_ms) VALUES (?, ?, ?, ?, ?, ?) "
+    q.prepare("INSERT INTO carts (wall_id, slot, item_id, file_path, label, duration_ms, color, span_w, span_h) "
+              "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) "
               "ON CONFLICT(wall_id, slot) DO UPDATE SET item_id = excluded.item_id, file_path = excluded.file_path, "
-              "label = excluded.label, duration_ms = excluded.duration_ms");
+              "label = excluded.label, duration_ms = excluded.duration_ms, color = excluded.color, "
+              "span_w = excluded.span_w, span_h = excluded.span_h");
     q.addBindValue(wallId);
     q.addBindValue(cart.slot);
     q.addBindValue(cart.itemId > 0 ? QVariant(cart.itemId) : QVariant());
     q.addBindValue(cart.itemId > 0 ? QVariant() : QVariant(cart.path));
     q.addBindValue(cart.label.isEmpty() ? QStringLiteral("") : cart.label);   // üres, de nem NULL
     q.addBindValue(cart.durationMs);
+    q.addBindValue(cart.color.isEmpty() ? QStringLiteral("") : cart.color);
+    q.addBindValue(std::clamp(cart.spanW, 1, 2));
+    q.addBindValue(std::clamp(cart.spanH, 1, 2));
     run(q);
 }
 

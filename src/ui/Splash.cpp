@@ -10,6 +10,9 @@
 #include <QPainterPath>
 #include <QScreen>
 #include <cstring>
+#ifdef Q_OS_WIN
+#include <windows.h>
+#endif
 
 namespace {
 
@@ -42,6 +45,7 @@ void Splash::start(const QString &dbName)
     if (g_splash) return;
     g_splash = new Splash(dbName);
     elog::setStartupObserver(&Splash::onMark);
+    elog::setStartupPump(&Splash::pump);
     g_splash->show();
     g_splash->raise();
     // Az első megjelenéshez egyszer kell az eseménykezelés (ekkor még csak a main() fut, a főablak nincs meg);
@@ -62,11 +66,24 @@ Splash::Splash(const QString &dbName)
 
 void Splash::finish() { onMark(nullptr); }
 
+// A blokkoló lépések alatt: a képernyő újrarajzolása (az eltelt idő is frissül), és Windowson jelzés a rendszernek,
+// hogy a program fut (PeekMessage, az üzenetek feldolgozása nélkül: így a félig felépült főablakhoz nem jut el semmi).
+void Splash::pump()
+{
+    if (!g_splash) return;
+#ifdef Q_OS_WIN
+    MSG msg;
+    PeekMessageW(&msg, nullptr, 0, 0, PM_NOREMOVE);
+#endif
+    g_splash->repaint();
+}
+
 void Splash::onMark(const char *step)
 {
     if (!g_splash) return;
     if (!step) {
         elog::setStartupObserver(nullptr);
+        elog::setStartupPump(nullptr);
         g_splash->close();
         g_splash = nullptr;
         return;
@@ -85,7 +102,7 @@ void Splash::mark(const char *step)
         current_ = i + 1;
         break;
     }
-    repaint();
+    pump();
     // Fejlesztéshez: minden lépés után kép a képernyőről (ETER_SPLASH_GRAB = fájlnév eleje).
     if (qEnvironmentVariableIsSet("ETER_SPLASH_GRAB"))
         grab().save(qEnvironmentVariable("ETER_SPLASH_GRAB") + QStringLiteral("-%1.png").arg(current_));
@@ -108,7 +125,7 @@ void Splash::paintEvent(QPaintEvent *)
     p.drawPath(frame);
 
     QFont base = QApplication::font();
-    QFont mono = QFontDatabase::systemFont(QFontDatabase::FixedFont);
+    const QFont mono = base;          // a számok is az alap betűvel (nincs külön számbetű)
     auto font = [&](const QFont &f, int px, int weight = QFont::Normal) {
         QFont x = f;
         x.setPixelSize(px);

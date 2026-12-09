@@ -8,7 +8,8 @@ class Splash : public QWidget {
 public:
     // Megjeleníti (a főablak elkészültéig, utána magától bezárul). dbName: az adatbázis fájlneve a láblécben.
     static void start(const QString &dbName);
-    static void finish();             // bezárás előbb (például hibaüzenet előtt)
+    static void finish();           // bezárás előbb (például hibaüzenet előtt)
+    static void pump();             // frissítés és életjel a blokkoló indulási lépések alatt
 
 protected:
     void paintEvent(QPaintEvent *) override;

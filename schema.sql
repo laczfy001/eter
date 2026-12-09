@@ -249,7 +249,9 @@ CREATE TABLE cartwalls (
     id       INTEGER PRIMARY KEY,
     name     TEXT NOT NULL,
     color    TEXT,
-    position INTEGER NOT NULL DEFAULT 0
+    position INTEGER NOT NULL DEFAULT 0,
+    cols     INTEGER NOT NULL DEFAULT 4,        -- a rács mérete (24. séma)
+    rows     INTEGER NOT NULL DEFAULT 4
 ) STRICT;
 
 CREATE TABLE carts (
@@ -259,6 +261,9 @@ CREATE TABLE carts (
     file_path   TEXT,
     label       TEXT NOT NULL DEFAULT '',
     duration_ms INTEGER NOT NULL DEFAULT 0,
+    color       TEXT NOT NULL DEFAULT '',          -- a gomb saját színe, üres: a fal színe (24. séma)
+    span_w      INTEGER NOT NULL DEFAULT 1,        -- a gomb mérete rácshelyekben
+    span_h      INTEGER NOT NULL DEFAULT 1,
     PRIMARY KEY (wall_id, slot)
 ) STRICT, WITHOUT ROWID;
 
@@ -341,6 +346,6 @@ INSERT INTO week_grids (id, name, position) VALUES (1, '', 1);
 
 -- Kategóriákat a felhasználó hoz létre, ezért nincs előre feltöltött lista.
 
-PRAGMA user_version = 21;
+PRAGMA user_version = 24;
 
 COMMIT;

@@ -7,6 +7,7 @@
 // a hang (kimenet, betöltés, stream), a weboldal, az SQL szerver, az online adatok, a MIDI és a távoli kapcsolat hibái.
 // Ugyanaz az üzenet egy percen belül csak egyszer kerül be (az ismétlések számával). A 30 napnál régebbi naplók törlődnek.
 #pragma once
+#include <functional>
 
 #include <QString>
 
@@ -38,5 +39,13 @@ void startupMark(const char *step);
 void startupDone();
 // Az indítóképernyő értesítése: minden lépés végén (step), és amikor kész (step = nullptr).
 void setStartupObserver(void (*observer)(const char *step));
+// Az indítóképernyő életben tartása a hosszú, blokkoló indulási lépések alatt. Windowson az az ablak, amelynek a szála
+// 5 mp-ig nem kérdezi le az üzeneteit, „nem válaszol” állapotba kerül, és a rendszer elrejti (lassú indulásnál emiatt
+// nem látszott az indítóképernyő). startupKeepAlive: legfeljebb 100 ms-onként frissíti a képernyőt és jelez a rendszernek
+// (hosszú ciklusokból hívható); startupRun: a feladatot háttérszálon futtatja, közben a főszál életben tartja a képernyőt.
+// Indítóképernyő nélkül (vagy az indulás után) a startupRun egyszerűen lefuttatja a feladatot.
+void setStartupPump(void (*pump)());
+void startupKeepAlive();
+void startupRun(const std::function<void()> &job);
 
 } // namespace elog

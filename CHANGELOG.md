@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.61.0
+- **Cartwall customisation** (roadmap): right-click a wall's tab → *Grid size (button size)* sets the number of columns and
+  rows of that wall, from 1 × 1 up to 8 × 8 (presets or *Custom...*). A smaller grid gives bigger buttons. Each wall keeps its
+  own grid.
+- **Per-button colour and size**: right-click a button → *Button colour* (the palette, a custom colour, or back to the wall
+  colour) and *Button size*: normal (1 × 1), wide (2 × 1), tall (1 × 2) or large (2 × 2). Buttons fill the grid in order;
+  a bigger button pushes the following ones on, and buttons that no longer fit are hidden (they are kept and come back with a
+  bigger grid; the footer shows how many are hidden). Replacing the sound of a button keeps its colour and size.
+- Walls can now have up to 64 buttons (8 × 8) instead of 16. Existing walls stay 4 × 4.
+
+## 0.60.2
+- **Fixed: the splash screen did not appear when start-up was slow (Windows).** Windows hides the window of a program that
+  does not check its messages for 5 seconds (it is treated as "not responding"), and a slow SQL server check or a large
+  library kept the program busy for longer than that, so the splash disappeared. Now the SQL server check (and, when needed,
+  the backup and the download of the server data) runs in the background while the splash stays alive, and the long
+  library loading steps keep the splash alive and its timer running. When start-up is quick, nothing changes.
+
+## 0.60.1
+- **Much faster start-up with a large library**: the library is read from the database once and shared by the pages that
+  need it (main library, Playlist editor, Scheduler, Mixdown) instead of four times, and it is sorted only once, with
+  pre-computed sort keys, instead of about ten times. With a 265,000-item test library the "loading the library" step went
+  from 11.1 s to about 2 s.
+- **The splash screen appears earlier**, right after the theme is loaded, instead of after all preparation.
+- **The start-up check of the external SQL server is now written to the log**: how long connecting (including loading the
+  MySQL/MariaDB driver) and the queries took, the server version, the number of items on the server, and whether the server
+  data had to be downloaded or the server was not reachable. The start-up time line also lists the first steps (starting Qt,
+  log/settings/language, theme and fonts) when they are slow.
+- The splash screen's timings use the application font, like the rest of the program (it still used a fixed-width font).
+
 ## 0.60.0
 - **Artist groups** (roadmap): *Scheduler > Artist separators > Artist groups...* lets you list bands together with their members
   as solo artists (one group per line, names separated by ";", e.g. "Queen; Freddie Mercury; Brian May"). All names in a group

@@ -87,7 +87,8 @@ for Icecast and a backup playout in one desktop application.
   play at once (for example a jingle over a crossfade). It plays on its own channel; right-click a waiting
   item → "Overlay on the transition", or drag in the Mix editor (see below).
 - **Cartwall** in place of the library (the view selector above the library): coloured walls of instant-start buttons, filled from the library or
-  from files, with its own output (by default it follows player A).
+  from files, with its own output (by default it follows player A). Each wall has its own grid (up to 8 × 8), and each
+  button can have its own colour and size (normal, wide, tall or large).
 - **Artist info** from MusicBrainz (free), Wikipedia and TheAudioDB (*Settings → Artist info*, each optional): photo,
   country, years, genre and biography in the player; empty album and year filled in. The **Info panel**
   (library header *Info* button, *Windows → Info*, Ctrl+I) shows everything known about the selected or the

@@ -51,7 +51,9 @@ private:
 class CartwallPanel : public QFrame {
     Q_OBJECT
 public:
-    static constexpr int kColumns = 4, kRows = 4, kSlots = kColumns * kRows;
+    // A rács falanként állítható (legfeljebb 8 × 8); a gombok olvasási sorrendben töltik ki a helyeket, a nagyobb
+    // (2 × 1, 1 × 2, 2 × 2) gomb több helyet foglal, és a következőket tovább tolja. Ami nem fér el, rejtve marad.
+    static constexpr int kMaxColumns = 8, kMaxRows = 8, kSlots = kMaxColumns * kMaxRows;
 
     CartwallPanel(Database *db, eter::Engine *engine, QWidget *parent = nullptr);
     void setHeaderWidget(QWidget *w);          // a Playlist / Cartwall váltó helye
@@ -64,6 +66,9 @@ public:
     void selectWall(int wallId);
     int addWall(const QString &name, const QString &color);
     void setWallColor(int wallId, const QString &color);
+    void setWallGrid(int wallId, int cols, int rows);
+    void setCartColor(int slot, const QString &color);     // üres: a fal színe
+    void setCartSpan(int slot, int w, int h);
     void assignItems(int slot, const QVector<int> &itemIds);
     void assignPaths(int slot, const QStringList &paths);
     void trigger(int slot);
@@ -78,6 +83,8 @@ private:
 
     void reloadWalls();
     void reloadCarts();
+    void layoutGrid();
+    void gridDialog(int wallId);
     void assign(int slot, const QVector<Cart> &carts);
     void cartMenu(int slot, const QPoint &globalPos);
     void wallMenu(int wallId, const QPoint &globalPos);
@@ -92,6 +99,9 @@ private:
     eter::Engine *engine_;
     QHBoxLayout *header_, *tabs_;
     QVector<CartButton *> buttons_;
+    QGridLayout *grid_ = nullptr;
+    QVector<bool> placed_;                     // a gomb elfér-e a rácsban (látszik)
+    int cols_ = 4, rows_ = 4;
     QVector<QToolButton *> wallButtons_;
     QVector<Cartwall> walls_;
     QVector<Cart> carts_;                      // kSlots elem; slot < 0: üres

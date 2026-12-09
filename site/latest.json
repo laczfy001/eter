@@ -1,10 +1,10 @@
 {
- "tag_name": "v0.60.0",
- "name": "Éter 0.60.0",
+ "tag_name": "v0.61.0",
+ "name": "Éter 0.61.0",
  "prerelease": false,
  "draft": false,
- "published_at": "2026-12-08T15:40:03Z",
- "html_url": "https://github.com/laczfy001/eter/releases/tag/v0.60.0",
- "body": "- **Artist groups** (roadmap): *Scheduler > Artist separators > Artist groups...* lets you list bands together with their members\n  as solo artists (one group per line, names separated by \";\", e.g. \"Queen; Freddie Mercury; Brian May\"). All names in a group\n  count as the same artist, so the band and its members do not play back to back within the \"Artist again\" time. This applies\n  to the schedule generator and to the gap filling before a fixed time. Groups that share a name are merged.\n- The editor can **suggest members from MusicBrainz**: put the cursor on a line, press the button and the members (or, for a\n  solo artist, the bands) are appended to the line for you to check. It is the only thing in this window that goes to the\n  internet, and only when you press the button.",
+ "published_at": "2026-12-09T16:45:07Z",
+ "html_url": "https://github.com/laczfy001/eter/releases/tag/v0.61.0",
+ "body": "- **Cartwall customisation** (roadmap): right-click a wall's tab → *Grid size (button size)* sets the number of columns and\n  rows of that wall, from 1 × 1 up to 8 × 8 (presets or *Custom...*). A smaller grid gives bigger buttons. Each wall keeps its\n  own grid.\n- **Per-button colour and size**: right-click a button → *Button colour* (the palette, a custom colour, or back to the wall\n  colour) and *Button size*: normal (1 × 1), wide (2 × 1), tall (1 × 2) or large (2 × 2). Buttons fill the grid in order;\n  a bigger button pushes the following ones on, and buttons that no longer fit are hidden (they are kept and come back with a\n  bigger grid; the footer shows how many are hidden). Replacing the sound of a button keeps its colour and size.\n- Walls can now have up to 64 buttons (8 × 8) instead of 16. Existing walls stay 4 × 4.",
  "assets": []
 }

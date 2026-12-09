@@ -1,5 +1,7 @@
 // Hangtár panel és a hozzá tartozó ablakok: importálás, kategóriák, adásnapló.
 #pragma once
+#include <QCollator>
+#include <QCollatorSortKey>
 #include <atomic>
 #include <memory>
 #include "db/Database.h"
@@ -79,7 +81,7 @@ public:
     bool missingKnown() const { return missingKnown_; }
     const QVector<Item> &allItems() const { return all_; }
 
-    int rowCount(const QModelIndex & = {}) const override { return rows_.size(); }
+    int rowCount(const QModelIndex & = {}) const override { return int(rows_.size()); }
     int columnCount(const QModelIndex & = {}) const override { return 11; }
     QVariant data(const QModelIndex &index, int role) const override;
     QVariant headerData(int section, Qt::Orientation o, int role) const override;
@@ -90,9 +92,17 @@ public:
 
 private:
     void apply();
+    // A rendezés lustán, az első adatlekéréskor fut (a sorok száma a szűrésből már ismert): így az indulás és a
+    // gyors egymás utáni szűrő-/rendezésváltások csak az utolsó állapotot rendezik. A szöveges oszlopok rendezési
+    // kulcsai (QCollatorSortKey) elemenként egyszer készülnek; ezek összevetése gyors (nagy hangtárnál a lényeg).
+    void ensureSorted() const;
+    const QVector<QCollatorSortKey> &keysFor(int field) const;   // 0 cím, 1 előadó, 2 kategória, 3 műfaj
     Database *db_;
     QVector<Item> all_;
-    QVector<int> rows_;              // indexek az all_ tömbbe
+    mutable QVector<int> rows_;      // indexek az all_ tömbbe
+    mutable bool sortDirty_ = false;
+    mutable QCollator collator_;
+    mutable QVector<QCollatorSortKey> keys_[4];
     int categoryId_ = 0;
     QString text_;
     QString smart_;

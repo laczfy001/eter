@@ -9,6 +9,10 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QGridLayout>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QSpinBox>
+#include <QFormLayout>
 #include <QHBoxLayout>
 #include <QInputDialog>
 #include <QLabel>
@@ -56,7 +60,7 @@ CartButton::CartButton(int slot, QWidget *parent) : QWidget(parent), slot_(slot)
 void CartButton::setCart(const Cart &cart, const QColor &wallColor)
 {
     cart_ = cart;
-    color_ = wallColor;
+    color_ = cart.slot >= 0 && QColor(cart.color).isValid() ? QColor(cart.color) : wallColor;
     if (cart_.slot < 0) {
         setToolTip(TR("Üres hely: kattints, vagy húzz ide egy elemet a hangtárból vagy a fájlkezelőből"));
     } else {
@@ -295,13 +299,14 @@ CartwallPanel::CartwallPanel(Database *db, eter::Engine *engine, QWidget *parent
     v->addWidget(tabRow);
 
     auto *gridHost = new QWidget;
-    auto *grid = new QGridLayout(gridHost);
-    grid->setContentsMargins(10, 10, 10, 10);
-    grid->setSpacing(8);
+    grid_ = new QGridLayout(gridHost);
+    grid_->setContentsMargins(10, 10, 10, 10);
+    grid_->setSpacing(8);
+    placed_.fill(false, kSlots);
     for (int i = 0; i < kSlots; ++i) {
-        auto *b = new CartButton(i);
+        auto *b = new CartButton(i, gridHost);
+        b->hide();
         buttons_ << b;
-        grid->addWidget(b, i / kColumns, i % kColumns);
         connect(b, &CartButton::triggered, this, &CartwallPanel::trigger);
         connect(b, &CartButton::menuRequested, this, &CartwallPanel::cartMenu);
         connect(b, &CartButton::itemsDropped, this, &CartwallPanel::assignItems);
@@ -385,20 +390,116 @@ void CartwallPanel::reloadCarts()
     carts_.fill(Cart(), kSlots);
     for (Cart &c : carts_) c.slot = -1;
     QColor color = theme::c("#3a4150");
+    cols_ = rows_ = 4;
     for (const Cartwall &w : walls_)
-        if (w.id == wallId_ && !w.color.isEmpty()) color = QColor(w.color);
-    int used = 0;
+        if (w.id == wallId_) {
+            if (!w.color.isEmpty()) color = QColor(w.color);
+            cols_ = w.cols;
+            rows_ = w.rows;
+        }
     for (const Cart &c : db_->carts(wallId_)) {
         if (c.slot < 0 || c.slot >= kSlots) continue;
         carts_[c.slot] = c;
-        ++used;
     }
     for (int i = 0; i < kSlots; ++i) {
         buttons_[i]->setCart(carts_[i], color);
         const int voice = voiceOf(wallId_, i);
         buttons_[i]->setPlaying(voice >= 0, voice >= 0 ? source(voice).position() * 1000 / eter::kRate : 0);
     }
-    info_->setText(TR("%1 / %2 hely foglalt").arg(used).arg(kSlots));
+    layoutGrid();
+    int used = 0, shown = 0, hidden = 0;
+    for (int i = 0; i < kSlots; ++i) {
+        if (placed_[i]) ++shown;
+        if (carts_[i].slot < 0) continue;
+        if (placed_[i]) ++used;
+        else ++hidden;
+    }
+    QString text = TR("%1 / %2 gomb foglalt · %3 × %4 rács").arg(used).arg(shown).arg(cols_).arg(rows_);
+    if (hidden) text += TR(" · %1 gomb nem fér el").arg(hidden);
+    info_->setText(text);
+}
+
+// A gombok elhelyezése olvasási sorrendben a szabad helyekre; a nagyobb gomb annyi helyet foglal, amennyi szabad
+// (a rács szélén vagy egy foglalt helynél kisebb lesz). Ami már nem fér el, rejtve marad (a gombja megmarad).
+void CartwallPanel::layoutGrid()
+{
+    while (grid_->count() > 0) delete grid_->takeAt(0);
+    for (int c = 0; c < kMaxColumns; ++c) grid_->setColumnStretch(c, c < cols_ ? 1 : 0);
+    for (int r = 0; r < kMaxRows; ++r) grid_->setRowStretch(r, r < rows_ ? 1 : 0);
+    QVector<bool> used(cols_ * rows_, false);
+    auto free = [&](int r, int c) { return r < rows_ && c < cols_ && !used[r * cols_ + c]; };
+    int cursor = 0;
+    for (int i = 0; i < kSlots; ++i) {
+        while (cursor < used.size() && used[cursor]) ++cursor;
+        if (cursor >= used.size()) {
+            placed_[i] = false;
+            buttons_[i]->hide();
+            continue;
+        }
+        const int r = cursor / cols_, c = cursor % cols_;
+        int w = carts_[i].slot >= 0 ? carts_[i].spanW : 1, h = carts_[i].slot >= 0 ? carts_[i].spanH : 1;
+        if (w > 1 && !free(r, c + 1)) w = 1;
+        if (h > 1 && !(free(r + 1, c) && (w == 1 || free(r + 1, c + 1)))) h = 1;
+        for (int dy = 0; dy < h; ++dy)
+            for (int dx = 0; dx < w; ++dx) used[(r + dy) * cols_ + c + dx] = true;
+        grid_->addWidget(buttons_[i], r, c, h, w);
+        placed_[i] = true;
+        buttons_[i]->show();
+    }
+    grid_->activate();
+}
+
+void CartwallPanel::setWallGrid(int wallId, int cols, int rows)
+{
+    db_->setCartwallGrid(wallId, cols, rows);
+    reloadWalls();
+}
+
+void CartwallPanel::setCartColor(int slot, const QString &color)
+{
+    if (slot < 0 || slot >= kSlots || carts_[slot].slot < 0) return;
+    Cart c = carts_[slot];
+    c.color = color;
+    db_->setCart(wallId_, c);
+    reloadCarts();
+}
+
+void CartwallPanel::setCartSpan(int slot, int w, int h)
+{
+    if (slot < 0 || slot >= kSlots || carts_[slot].slot < 0) return;
+    Cart c = carts_[slot];
+    c.spanW = std::clamp(w, 1, 2);
+    c.spanH = std::clamp(h, 1, 2);
+    db_->setCart(wallId_, c);
+    reloadCarts();
+}
+
+void CartwallPanel::gridDialog(int wallId)
+{
+    int cols = 4, rows = 4;
+    for (const Cartwall &w : walls_)
+        if (w.id == wallId) { cols = w.cols; rows = w.rows; }
+    QDialog dlg(window());
+    dlg.setWindowTitle(TR("A cartwall rácsa"));
+    auto *form = new QFormLayout(&dlg);
+    auto *c = new QSpinBox;
+    c->setRange(1, kMaxColumns);
+    c->setValue(cols);
+    auto *r = new QSpinBox;
+    r->setRange(1, kMaxRows);
+    r->setValue(rows);
+    form->addRow(TR("Oszlopok:"), c);
+    form->addRow(TR("Sorok:"), r);
+    auto *note = new QLabel(TR("Kisebb rácsnál a gombok nagyobbak. A gombok sorrendje megmarad; ami nem fér el, rejtve marad, "
+                               "és nagyobb rácsnál újra látszik."));
+    note->setWordWrap(true);
+    note->setObjectName("small");
+    form->addRow(note);
+    auto *bb = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    form->addRow(bb);
+    connect(bb, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+    connect(bb, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+    if (dlg.exec() == QDialog::Accepted) setWallGrid(wallId, c->value(), r->value());
 }
 
 void CartwallPanel::selectWall(int wallId)
@@ -484,6 +585,24 @@ void CartwallPanel::wallMenu(int wallId, const QPoint &globalPos)
         const QColor c = pickCustomColor(window(), QColor(current), TR("Egyéni szín"));
         if (c.isValid()) setWallColor(wallId, c.name());
     });
+    QMenu *gridMenu = menu.addMenu(TR("Rácsméret (gombméret)"));
+    int curCols = 4, curRows = 4;
+    for (const Cartwall &w : walls_)
+        if (w.id == wallId) { curCols = w.cols; curRows = w.rows; }
+    static const int presets[][2] = {{2, 2}, {3, 3}, {4, 3}, {4, 4}, {5, 4}, {6, 4}, {6, 5}, {6, 6}, {8, 6}, {8, 8}};
+    bool presetHit = false;
+    for (const auto &pr : presets) {
+        QAction *a = gridMenu->addAction(TR("%1 × %2 (%3 gomb)").arg(pr[0]).arg(pr[1]).arg(pr[0] * pr[1]), this,
+                                         [this, wallId, c = pr[0], r = pr[1]] { setWallGrid(wallId, c, r); });
+        a->setCheckable(true);
+        a->setChecked(pr[0] == curCols && pr[1] == curRows);
+        presetHit = presetHit || a->isChecked();
+    }
+    gridMenu->addSeparator();
+    QAction *custom = gridMenu->addAction(presetHit ? TR("Egyéni…") : TR("Egyéni (%1 × %2)…").arg(curCols).arg(curRows), this,
+                                          [this, wallId] { gridDialog(wallId); });
+    custom->setCheckable(!presetHit);
+    custom->setChecked(!presetHit);
     menu.addSeparator();
     QAction *del = menu.addAction(TR("Fal törlése…"), this, [this, wallId] {
         QString name;
@@ -522,6 +641,41 @@ void CartwallPanel::cartMenu(int slot, const QPoint &globalPos)
             db_->setCart(wallId_, c);
             reloadCarts();
         });
+        QMenu *colors = menu.addMenu(TR("A gomb színe"));
+        const QString current = carts_[slot].color;
+        QAction *wallColor = colors->addAction(TR("A fal színe"), this, [this, slot] { setCartColor(slot, QString()); });
+        wallColor->setCheckable(true);
+        wallColor->setChecked(current.isEmpty());
+        colors->addSeparator();
+        bool builtIn = current.isEmpty();
+        for (const auto &c : paletteColors()) {
+            QAction *a = colors->addAction(swatchIcon(QColor(c.second)), c.first, this, [this, slot, hex = c.second] { setCartColor(slot, hex); });
+            a->setCheckable(true);
+            a->setChecked(current.compare(c.second, Qt::CaseInsensitive) == 0);
+            builtIn = builtIn || a->isChecked();
+        }
+        colors->addSeparator();
+        if (!builtIn && QColor(current).isValid()) {
+            QAction *a = colors->addAction(swatchIcon(QColor(current)), TR("Egyéni (%1)").arg(QColor(current).name()));
+            a->setCheckable(true);
+            a->setChecked(true);
+        }
+        colors->addAction(TR("Egyéni szín…"), this, [this, slot, current] {
+            const QColor c = pickCustomColor(window(), QColor(current), TR("Egyéni szín"));
+            if (c.isValid()) setCartColor(slot, c.name());
+        });
+        QMenu *sizes = menu.addMenu(TR("A gomb mérete"));
+        const struct { const char *name; int w, h; } kSizes[] = {
+            {QT_TRANSLATE_NOOP("", "Normál (1 × 1)"), 1, 1},
+            {QT_TRANSLATE_NOOP("", "Széles (2 × 1)"), 2, 1},
+            {QT_TRANSLATE_NOOP("", "Magas (1 × 2)"), 1, 2},
+            {QT_TRANSLATE_NOOP("", "Nagy (2 × 2)"), 2, 2},
+        };
+        for (const auto &s : kSizes) {
+            QAction *a = sizes->addAction(TR(s.name), this, [this, slot, w = s.w, h = s.h] { setCartSpan(slot, w, h); });
+            a->setCheckable(true);
+            a->setChecked(carts_[slot].spanW == s.w && carts_[slot].spanH == s.h);
+        }
         menu.addAction(TR("Gomb ürítése"), this, [this, slot] {
             const int voice = voiceOf(wallId_, slot);
             if (voice >= 0) source(voice).fadeOutAndStop(150);
@@ -626,12 +780,17 @@ void CartwallPanel::assign(int slot, const QVector<Cart> &list)
     for (int i = 0; i < list.size(); ++i) {
         if (i > 0) {
             ++at;
-            while (at < kSlots && carts_[at].slot >= 0) ++at;
+            while (at < kSlots && placed_[at] && carts_[at].slot >= 0) ++at;
         }
-        if (at >= kSlots) break;
+        if (at >= kSlots || !placed_[at]) break;
         const int voice = voiceOf(wallId_, at);
         if (voice >= 0) source(voice).fadeOutAndStop(150);
         Cart c = list[i];
+        if (carts_[at].slot >= 0) {             // a gomb kinézete (szín, méret) megmarad, csak a hang cserélődik
+            c.color = carts_[at].color;
+            c.spanW = carts_[at].spanW;
+            c.spanH = carts_[at].spanH;
+        }
         c.slot = at;
         db_->setCart(wallId_, c);
         carts_[at] = c;
@@ -652,6 +811,10 @@ int CartwallPanel::voiceOf(int wallId, int slot) const
 void CartwallPanel::trigger(int slot)
 {
     if (slot < 0 || slot >= kSlots) return;
+    if (!placed_[slot]) {
+        emit message(TR("A %1. gomb nem fér el a rácsban (nagyobb rács kell, vagy kisebb gombok).").arg(slot + 1));
+        return;
+    }
     const Cart &cart = carts_[slot];
     if (cart.slot < 0) {
         cartMenu(slot, buttons_[slot]->mapToGlobal(QPoint(12, buttons_[slot]->height() / 2)));
@@ -730,7 +893,12 @@ QString CartwallPanel::debugState() const
     for (const Cartwall &w : walls_) parts << QStringLiteral("%1%2[%3]").arg(w.id == wallId_ ? "*" : "", w.name, w.color);
     for (int i = 0; i < kSlots; ++i) {
         if (carts_[i].slot < 0) continue;
-        parts << QStringLiteral("%1:%2%3(%4)").arg(i + 1).arg(carts_[i].label, carts_[i].itemId ? "" : "~").arg(buttons_[i]->playing() ? "szól" : "áll");
+        QString extra;
+        if (!carts_[i].color.isEmpty()) extra += QLatin1Char('{') + carts_[i].color + QLatin1Char('}');
+        if (carts_[i].spanW > 1 || carts_[i].spanH > 1) extra += QStringLiteral("<%1x%2>").arg(carts_[i].spanW).arg(carts_[i].spanH);
+        if (!placed_[i]) extra += QStringLiteral("!rejtve");
+        parts << QStringLiteral("%1:%2%3%4(%5)").arg(i + 1).arg(carts_[i].label, carts_[i].itemId ? "" : "~", extra)
+                     .arg(buttons_[i]->playing() ? "szól" : "áll");
     }
     return parts.join("  ");
 }

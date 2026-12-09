@@ -76,7 +76,8 @@ tartalék playout egyetlen asztali alkalmazásban.
   (például egy szignál egy átúsztatás fölött). A saját csatornáján szól; várakozó elemen jobb gomb →
   „Ráfektetés az átmenetre”, vagy húzással a Mix editorban (lásd lent).
 - **Cartwall** a hangtár helyén (a hangtár fölötti nézetváltóval): színes gombfalak azonnal induló hangokkal, a hangtárból vagy fájlból
-  feltöltve, saját kimenettel (alapból az A lejátszóét követi).
+  feltöltve, saját kimenettel (alapból az A lejátszóét követi). Falanként állítható rács (legfeljebb 8 × 8), gombonként
+  saját szín és méret (normál, széles, magas vagy nagy).
 - **Előadói adatok** a MusicBrainzből (ingyenes), a Wikipédiából és a TheAudioDB-ből (*Beállítások → Előadói
   adatok*, mind kikapcsolható): fotó, ország, évek, műfaj és életrajz a lejátszóban; az üres album és év kitöltése.
   Az **Infó panel** (a hangtár fejlécének *Infó* gombja, *Ablakok → Infó*, Ctrl+I) a kijelölt vagy az

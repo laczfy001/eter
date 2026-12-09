@@ -1,4 +1,5 @@
 #include "i18n.h"
+#include "core/ErrorLog.h"
 #include "ui/TransOutEdit.h"
 #include "Widgets.h"
 #include "Library.h"
@@ -181,12 +182,18 @@ static void showNonModal(QDialog *d)
 
 // ------------------------------------------------------------- modell
 
-LibraryModel::LibraryModel(Database *db, QObject *parent) : QAbstractTableModel(parent), db_(db) { reload(); }
+LibraryModel::LibraryModel(Database *db, QObject *parent) : QAbstractTableModel(parent), db_(db), collator_(i18n::locale())
+{
+    collator_.setCaseSensitivity(Qt::CaseInsensitive);
+    collator_.setNumericMode(true);
+    reload();
+}
 
 void LibraryModel::reload()
 {
     beginResetModel();
     all_ = db_->items();
+    for (QVector<QCollatorSortKey> &k : keys_) k.clear();
     dupDirty_ = true;
     apply();
     endResetModel();
@@ -195,10 +202,16 @@ void LibraryModel::reload()
 void LibraryModel::refreshItem(int itemId)
 {
     for (int i = 0; i < all_.size(); ++i) {
-        if (all_[i].id != itemId) continue;
+        if (all_.at(i).id != itemId) continue;
         const Item fresh = db_->item(itemId);
         if (!fresh.id) return;
         all_[i] = fresh;
+        for (int f = 0; f < 4; ++f)
+            if (keys_[f].size() == all_.size()) {
+                const QString &t = f == 0 ? fresh.title : f == 1 ? fresh.artist : f == 2 ? fresh.categoryName : fresh.genre;
+                keys_[f][i] = collator_.sortKey(t);
+            }
+        ensureSorted();
         const int row = int(rows_.indexOf(i));
         if (row >= 0) emit dataChanged(index(row, 0), index(row, columnCount() - 1));
         return;
@@ -208,9 +221,10 @@ void LibraryModel::refreshItem(int itemId)
 void LibraryModel::markPlayed(int itemId, qint64 at)
 {
     for (int i = 0; i < all_.size(); ++i) {
-        if (all_[i].id != itemId) continue;
+        if (all_.at(i).id != itemId) continue;
         all_[i].lastPlayedAt = at;
         ++all_[i].playCount;
+        ensureSorted();
         const int row = int(rows_.indexOf(i));
         if (row >= 0) emit dataChanged(index(row, 0), index(row, columnCount() - 1));
         return;
@@ -246,7 +260,7 @@ void LibraryModel::apply()
     rows_.clear();
     const QStringList words = text_.split(' ', Qt::SkipEmptyParts);
     for (int i = 0; i < all_.size(); ++i) {
-        const Item &it = all_[i];
+        const Item &it = all_.at(i);
         if (it.enabled == disabledView_) continue;     // a kikapcsolt elemek külön nézetben
         if (categoryId_ && it.categoryId != categoryId_) continue;
         if (!smart_.isEmpty() && !smartMatch(smart_, it)) continue;
@@ -259,17 +273,38 @@ void LibraryModel::apply()
         }
         if (match) rows_.push_back(i);
     }
-    QCollator col(i18n::locale());
-    col.setCaseSensitivity(Qt::CaseInsensitive);
-    col.setNumericMode(true);
+    sortDirty_ = true;
+}
+
+const QVector<QCollatorSortKey> &LibraryModel::keysFor(int field) const
+{
+    QVector<QCollatorSortKey> &k = keys_[field];
+    if (k.size() != all_.size()) {
+        k.clear();
+        k.reserve(all_.size());
+        for (const Item &it : all_) {
+            k.push_back(collator_.sortKey(field == 0 ? it.title : field == 1 ? it.artist : field == 2 ? it.categoryName : it.genre));
+            if ((k.size() & 4095) == 0) elog::startupKeepAlive();
+        }
+    }
+    return k;
+}
+
+void LibraryModel::ensureSorted() const
+{
+    if (!sortDirty_) return;
+    sortDirty_ = false;
     const int c = sortColumn_;
+    const QVector<QCollatorSortKey> &kt = keysFor(0), &ka = keysFor(1);
+    const QVector<QCollatorSortKey> *kc = c == 2 ? &keysFor(2) : c == 10 ? &keysFor(3) : nullptr;
     auto less = [&](int a, int b) {
         const Item &x = all_[a], &y = all_[b];
         int r = 0;
         switch (c) {
-        case 0: r = col.compare(x.title, y.title); break;
-        case 1: r = col.compare(x.artist, y.artist); break;
-        case 2: r = col.compare(x.categoryName, y.categoryName); break;
+        case 0: r = kt[a].compare(kt[b]); break;
+        case 1: r = ka[a].compare(ka[b]); break;
+        case 2:
+        case 10: r = (*kc)[a].compare((*kc)[b]); break;
         case 3: r = x.durationMs < y.durationMs ? -1 : x.durationMs > y.durationMs; break;
         case 5: r = x.energy < y.energy ? -1 : x.energy > y.energy; break;
         case 6: r = x.bpm < y.bpm ? -1 : x.bpm > y.bpm; break;
@@ -279,7 +314,6 @@ void LibraryModel::apply()
             r = a < b ? -1 : a > b;
             break;
         }
-        case 10: r = col.compare(x.genre, y.genre); break;
         case 9: {   // intró nélkül, csak javaslat, megjelölt intró (hossza szerint)
             auto key = [](const Item &it) { return it.introMs > 0 ? it.introMs : it.autoIntroMs > 0 ? -1 : -2; };
             const qint64 a = key(x), b = key(y);
@@ -291,8 +325,8 @@ void LibraryModel::apply()
             else r = x.lastPlayedAt < y.lastPlayedAt ? -1 : x.lastPlayedAt > y.lastPlayedAt;
             break;
         }
-        if (r == 0) r = col.compare(x.artist, y.artist);
-        if (r == 0) r = col.compare(x.title, y.title);
+        if (r == 0) r = ka[a].compare(ka[b]);
+        if (r == 0) r = kt[a].compare(kt[b]);
         return r < 0;
     };
     std::stable_sort(rows_.begin(), rows_.end(), less);
@@ -310,6 +344,7 @@ void LibraryModel::sort(int column, Qt::SortOrder order)
 
 const Item *LibraryModel::itemAt(int row) const
 {
+    ensureSorted();
     return row >= 0 && row < rows_.size() ? &all_[rows_[row]] : nullptr;
 }
 

@@ -238,7 +238,7 @@ void LibraryModel::computeDuplicates()
     o.byFile = true;
     o.byName = true;
     for (const QVector<int> &g : findDuplicateGroups(all_, o))
-        for (int i : g) dupIds_.insert(all_[i].id);
+        for (int i : g) dupIds_.insert(all_.at(i).id);
 }
 
 bool LibraryModel::smartMatch(const QString &key, const Item &it) const

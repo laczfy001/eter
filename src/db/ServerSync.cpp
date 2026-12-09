@@ -4,6 +4,7 @@
 
 #include <QCoreApplication>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
 #include <QHash>
@@ -335,8 +336,11 @@ ServerInfo probe(const Config &cfg)
 {
     ServerInfo info;
     const QString name = QStringLiteral("eter_sql_probe");
+    QElapsedTimer clock;
+    clock.start();
     {
         const QString e = openServer(cfg, name);
+        info.connectMs = clock.restart();
         if (!e.isEmpty()) {
             info.error = e;
             closeConnection(name);
@@ -356,6 +360,7 @@ ServerInfo probe(const Config &cfg)
             info.heartbeat = m.value(QStringLiteral("heartbeat")).toLongLong();
             if (q.exec(QStringLiteral("SELECT COUNT(*) FROM `eter_items`")) && q.next()) info.items = q.value(0).toLongLong();
         }
+        info.queryMs = clock.elapsed();
     }
     closeConnection(name);
     return info;
@@ -645,11 +650,32 @@ bool startupCheck(const QString &dbPath, bool interactive)
 {
     const Config cfg = Config::load();
     if (!cfg.enabled || !cfg.complete()) return false;
-    const ServerInfo info = probe(cfg);
+    const QString area = QStringLiteral("SQL szerver");
+    QElapsedTimer total;
+    total.start();
+    // A kapcsolódás háttérszálon (a kapcsolatot a szál nyitja és zárja): közben az indítóképernyő él és frissül.
+    ServerInfo info;
+    elog::startupRun([&] { info = probe(cfg); });
+    auto secs = [](qint64 ms) { return QString::number(ms / 1000.0, 'f', 1); };
     if (!info.ok) {
         std::fprintf(stderr, "SQL szerver nem érhető el (%s): a változások helyben gyűlnek.\n", qPrintable(info.error));
+        elog::warning(area, TR("Indításkor nem érhető el (%1 mp alatt): %2. A változások helyben gyűlnek, a kapcsolat "
+                               "visszatértével felkerülnek.").arg(secs(info.connectMs), info.error));
         return true;
     }
+    // Az indulási ellenőrzés részletei a naplóba: mi mennyi ideig tartott (a lassú indulás okának kereséséhez).
+    elog::info(area, TR("Indítási ellenőrzés: kapcsolódás %1 mp (az illesztő betöltésével), lekérdezés %2 mp; %3 %4, "
+                        "%5 elem a szerveren, %6. adatváltozat").arg(secs(info.connectMs), secs(info.queryMs), cfg.host.trimmed(), info.version)
+                         .arg(info.items).arg(info.generation));
+    struct Done {
+        QElapsedTimer *t;
+        QString area;
+        ~Done()
+        {
+            if (t->elapsed() >= 1000)
+                elog::info(area, TR("Az indítási ellenőrzés összesen %1 mp").arg(QString::number(t->elapsed() / 1000.0, 'f', 1)));
+        }
+    } done{&total, area};
     if (!info.hasData) return true;              // üres szerver: a háttérszál feltölti
     if (!QFile::exists(dbPath) || localState(dbPath).schema == 0) {
         // Új gép: előbb egy üres adatbázis, az lesz a letöltés mintája.
@@ -694,18 +720,23 @@ bool startupCheck(const QString &dbPath, bool interactive)
         const QString backup = QDir(backupDir).filePath(QStringLiteral("library-szerver-letoltes-elott-%1.sqlite")
                                                             .arg(QDateTime::currentDateTime().toString(QStringLiteral("yyyy-MM-dd-HHmmss"))));
         const QString name = QStringLiteral("eter_sql_backup");
-        {
-            QSqlDatabase db = openLocal(dbPath, name, nullptr);
-            QString quoted = backup;
-            quoted.replace(QLatin1Char('\''), QStringLiteral("''"));
-            QSqlQuery(db).exec(QStringLiteral("VACUUM INTO '%1'").arg(quoted));
-        }
-        closeConnection(name);
+        elog::startupRun([&] {
+            {
+                QSqlDatabase db = openLocal(dbPath, name, nullptr);
+                QString quoted = backup;
+                quoted.replace(QLatin1Char('\''), QStringLiteral("''"));
+                QSqlQuery(db).exec(QStringLiteral("VACUUM INTO '%1'").arg(quoted));
+            }
+            closeConnection(name);
+        });
     }
     QString err;
     const QString tmp = dbPath + QStringLiteral(".sqlsrv");
-    if (!download(cfg, dbPath, tmp, nullptr, &err)) {
+    bool downloaded = false;
+    elog::startupRun([&] { downloaded = download(cfg, dbPath, tmp, nullptr, &err); });
+    if (!downloaded) {
         std::fprintf(stderr, "SQL szerver: a letöltés nem sikerült: %s\n", qPrintable(err));
+        elog::error(area, TR("A szerver adatainak letöltése nem sikerült: %1").arg(err));
         if (interactive)
             QMessageBox::warning(nullptr, QStringLiteral("Éter"),
                                  TR("A szerver adatainak letöltése nem sikerült:\n%1\n\nA program a helyi adatbázissal indul, "
@@ -720,6 +751,7 @@ bool startupCheck(const QString &dbPath, bool interactive)
     }
     std::fprintf(stderr, "SQL szerver: a szerver adatai letöltve (%lld. változat, %s).\n",
                  static_cast<long long>(info.generation), qPrintable(info.writerName));
+    elog::info(area, TR("A szerveren újabb adat volt (%1. változat, %2): letöltve, ezzel indul a program").arg(info.generation).arg(info.writerName));
     return true;
 }
 

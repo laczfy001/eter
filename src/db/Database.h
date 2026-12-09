@@ -191,6 +191,7 @@ struct ClockSlot {
 struct Cartwall {
     int id = 0;
     QString name, color;
+    int cols = 4, rows = 4;         // a rács mérete (oszlop × sor), legfeljebb 8 × 8
 };
 
 struct Cart {
@@ -198,6 +199,8 @@ struct Cart {
     int itemId = 0;                 // hangtárelem; 0 = tallózott fájl
     QString path, label;
     qint64 durationMs = 0;
+    QString color;                  // a gomb saját színe; üres: a fal színe
+    int spanW = 1, spanH = 1;       // a gomb mérete rácshelyekben (széles: 2 × 1, magas: 1 × 2, nagy: 2 × 2)
 };
 
 // Időzített esemény: egy hangtárelem vagy egy mentett playlist adott időpontban bekerül a playlistbe,
@@ -238,7 +241,7 @@ public:
     explicit Database(QObject *parent = nullptr);
     ~Database() override;
 
-    static constexpr int kSchemaVersion = 23;   // a legújabb séma (PRAGMA user_version)
+    static constexpr int kSchemaVersion = 24;   // a legújabb séma (PRAGMA user_version)
     bool open(const QString &path, QString *err = nullptr);
     QString path() const { return path_; }
 
@@ -257,6 +260,9 @@ public:
     int itemIdByPath(const QString &path);              // 0 = nincs
     QHash<QString, int> itemPathIds();                  // minden elem fájlútja → azonosító (az importáláshoz)
     int addItem(const Item &item, QString *err = nullptr);
+    // A teljes hangtár. Gyorsítótárból jön, amíg az adatbázis nem változott (az SQLite total_changes() ennél a
+    // kapcsolatnál, a data_version a más kapcsolatok változásainál nő): nagy hangtárnál az indulás és az oldalak így
+    // nem olvassák be többször ugyanazt.
     QVector<Item> items();
     Item item(int id);
     int itemCount();
@@ -333,6 +339,7 @@ public:
     QVector<Cartwall> cartwalls();
     int addCartwall(const QString &name, const QString &color);
     void updateCartwall(int id, const QString &name, const QString &color);
+    void setCartwallGrid(int id, int cols, int rows);
     void deleteCartwall(int id);
     QVector<Cart> carts(int wallId);
     void setCart(int wallId, const Cart &cart);
@@ -447,4 +454,6 @@ private:
     bool createSchema(QString *err);
     void housekeeping();
     QString path_;
+    QVector<Item> itemsCache_;
+    qint64 itemsCacheChanges_ = -1, itemsCacheVersion_ = -1;
 };
