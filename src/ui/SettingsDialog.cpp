@@ -32,6 +32,7 @@
 #include "net/Remote.h"
 #include "MainWindow.h"
 #include "audio/ProgramLogger.h"
+#include "LoggerWeekGrid.h"
 #include "audio/TalkRecorder.h"
 #include "core/NowPlaying.h"
 #include "core/LibraryAnalyzer.h"
@@ -56,6 +57,7 @@
 #include <QHash>
 #include <QLabel>
 #include <QPushButton>
+#include <QRadioButton>
 #include <QSettings>
 #include <QTimer>
 #include <QVBoxLayout>
@@ -189,6 +191,42 @@ SettingsDialog::SettingsDialog(MainWindow *main) : QDialog(main), main_(main)
     sysRow->addStretch(1);
     root->addLayout(sysRow);
     root->addSpacing(8);
+
+    {
+        // Lejátszók száma: két lejátszónál a C nem kap elemet, és eltűnik (a főablakból, a mixerből, a kimenetek közül).
+        auto *cap = new QLabel(TR("LEJÁTSZÓK"));
+        cap->setObjectName("caption");
+        root->addWidget(cap);
+        auto *pr = new QHBoxLayout;
+        auto *two = new QRadioButton(TR("2 lejátszó (A, B)"));
+        two->setObjectName("playersTwo");
+        auto *three = new QRadioButton(TR("3 lejátszó (A, B, C)"));
+        three->setObjectName("playersThree");
+        (main_->playerCount() == 2 ? two : three)->setChecked(true);
+        pr->addWidget(two);
+        pr->addSpacing(20);
+        pr->addWidget(three);
+        pr->addStretch(1);
+        auto *wizard = new QPushButton(TR("Első beállítás varázsló…"));
+        wizard->setToolTip(TR("A stúdió beállítása lépésenként (a mostani beállításokból indul)"));
+        pr->addWidget(wizard);
+        root->addLayout(pr);
+        connect(wizard, &QPushButton::clicked, this, [this] {
+            close();
+            QTimer::singleShot(0, main_, [m = main_] { m->openFirstStartWizard(); });
+        });
+        auto *pn = new QLabel(TR("Két lejátszónál a C eltűnik a főablakból és a mixerből, és nem kap elemet; ha egy átmenethez "
+                                 "három kellene, az Éter megvárja, amíg egy lejátszó felszabadul. Ha lejátszás közben váltasz, a C "
+                                 "akkor tűnik el, amikor elhallgat; a benne várakozó elem visszakerül a playlistbe."));
+        pn->setObjectName("small");
+        pn->setWordWrap(true);
+        root->addWidget(pn);
+        connect(two, &QRadioButton::toggled, this, [this](bool on) {
+            main_->setPlayerCount(on ? 2 : 3);
+            reload();
+        });
+        root->addSpacing(8);
+    }
 
     auto *outRow = new QHBoxLayout;
     auto *outCaption = new QLabel(TR("KIMENETEK"));
@@ -491,13 +529,93 @@ SettingsDialog::SettingsDialog(MainWindow *main) : QDialog(main), main_(main)
         kbps->setCurrentIndex(std::max(0, kbps->findData(ls.value("logger/kbps", 128).toInt())));
         g->addWidget(new QLabel(TR("Minőség")), 1, 0);
         g->addWidget(kbps, 1, 1, Qt::AlignLeft);
+        // Megőrzés: napokban, vagy örökre (a beállításban 0).
         auto *days = new QSpinBox;
-        days->setRange(1, 365);
+        days->setRange(1, 3650);
         days->setSuffix(TR(" nap"));
-        days->setValue(ls.value("logger/days", 30).toInt());
+        const int loggerDays = ls.value("logger/days", 30).toInt();
+        days->setValue(loggerDays > 0 ? loggerDays : 30);
+        auto *keepForever = new QCheckBox(TR("Örökre megőrzés (soha nem töröl)"));
+        keepForever->setObjectName("loggerForever");
+        keepForever->setChecked(loggerDays <= 0);
+        days->setEnabled(!keepForever->isChecked());
+        connect(keepForever, &QCheckBox::toggled, days, [days](bool on) { days->setEnabled(!on); });
+        auto *keepRow = new QHBoxLayout;
+        keepRow->addWidget(days);
+        keepRow->addSpacing(12);
+        keepRow->addWidget(keepForever);
+        keepRow->addStretch(1);
         g->addWidget(new QLabel(TR("Megőrzés")), 2, 0);
-        g->addWidget(days, 2, 1, Qt::AlignLeft);
+        g->addLayout(keepRow, 2, 1, 1, 3);
         root->addLayout(g);
+
+        // Mikor rögzítsen: folyamatosan, vagy csak a heti időrend óráiban (minden héten ugyanígy).
+        auto *whenRow = new QHBoxLayout;
+        auto *whenCap = new QLabel(TR("Mikor rögzítsen?"));
+        whenCap->setStyleSheet(theme::css(QStringLiteral("font-weight: 600;")));
+        whenRow->addWidget(whenCap);
+        whenRow->addStretch(1);
+        auto *whenSwitch = new QWidget;
+        whenSwitch->setObjectName("modeSwitch");
+        whenSwitch->setAttribute(Qt::WA_StyledBackground);
+        auto *wl = new QHBoxLayout(whenSwitch);
+        wl->setContentsMargins(2, 2, 2, 2);
+        wl->setSpacing(2);
+        auto *always = new QToolButton;
+        always->setText(TR("Folyamatosan"));
+        auto *weekly = new QToolButton;
+        weekly->setText(TR("Heti időrend szerint"));
+        weekly->setObjectName("loggerWeekly");
+        for (QToolButton *b : {always, weekly}) {
+            b->setCheckable(true);
+            b->setAutoExclusive(true);
+            wl->addWidget(b);
+        }
+        const bool isWeekly = ls.value("logger/weekly", false).toBool();
+        (isWeekly ? weekly : always)->setChecked(true);
+        whenRow->addWidget(whenSwitch);
+        root->addLayout(whenRow);
+        auto *weekBox = new QWidget;
+        auto *wb = new QVBoxLayout(weekBox);
+        wb->setContentsMargins(0, 0, 0, 0);
+        wb->setSpacing(8);
+        auto *weekHelp = new QLabel(TR("Kattints vagy húzd végig az egeret az órákon; a nap nevére kattintva az egész nap átvált. "
+                                       "A narancs órákban rögzít, minden héten ugyanígy. A fájlok továbbra is óránként készülnek."));
+        weekHelp->setObjectName("small");
+        weekHelp->setWordWrap(true);
+        wb->addWidget(weekHelp);
+        auto *presets = new QHBoxLayout;
+        presets->setSpacing(6);
+        auto *grid = new LoggerWeekGrid;
+        grid->setObjectName("loggerWeekGrid");
+        grid->setHours(ProgramLogger::Config::parseHours(ls.value("logger/hours").toString()));
+        auto preset = [presets, grid](const QString &text, std::function<bool(int, int)> f) {
+            auto *b = new QPushButton(text);
+            presets->addWidget(b);
+            QObject::connect(b, &QPushButton::clicked, grid, [grid, f] {
+                LoggerWeekGrid::Hours h{};
+                for (int d = 0; d < 7; ++d)
+                    for (int hr = 0; hr < 24; ++hr) h[size_t(d * 24 + hr)] = f(d, hr);
+                grid->setHours(h);
+                if (grid->changed) grid->changed();
+            });
+        };
+        preset(TR("Hétköznap 6–10"), [](int d, int h) { return d < 5 && h >= 6 && h < 10; });
+        preset(TR("Hétköznap egész nap"), [](int d, int) { return d < 5; });
+        preset(TR("Hétvége egész nap"), [](int d, int) { return d >= 5; });
+        preset(TR("Mind"), [](int, int) { return true; });
+        preset(TR("Egyik sem"), [](int, int) { return false; });
+        presets->addStretch(1);
+        wb->addLayout(presets);
+        wb->addWidget(grid);
+        auto *weekSum = new QLabel;
+        weekSum->setObjectName("small");
+        weekSum->setWordWrap(true);
+        wb->addWidget(weekSum);
+        weekBox->setVisible(isWeekly);
+        root->addWidget(weekBox);
+        connect(weekly, &QToolButton::toggled, weekBox, &QWidget::setVisible);
+
         auto *size = new QLabel;
         size->setObjectName("small");
         root->addWidget(size);
@@ -511,15 +629,48 @@ SettingsDialog::SettingsDialog(MainWindow *main) : QDialog(main), main_(main)
         status->setWordWrap(true);
         status->setTextInteractionFlags(Qt::TextSelectableByMouse);
         root->addWidget(status);
-        auto estimate = [size, kbps, days] {
+        auto estimate = [size, kbps, days, keepForever, weekly, grid, weekSum] {
+            const int mbHour = kbps->currentData().toInt() * 1000 / 8 * 3600 / 1000000;
+            if (weekly->isChecked()) {
+                // Heti időrend: a heti órák számából.
+                int week = 0;
+                for (bool b : grid->hours()) week += b;
+                const double gbHour = kbps->currentData().toInt() * 1000.0 / 8 * 3600 / 1e9;
+                ProgramLogger::Config c;
+                c.enabled = true;
+                c.weekly = true;
+                c.hours = grid->hours();
+                const QDateTime now = eter::now();
+                const QDateTime next = c.nextStart(now);
+                const QString nowText = c.activeAt(now) ? TR("rögzít (%1-ig)").arg(c.slotEnd(now).toString(QStringLiteral("HH:mm")))
+                                        : next.isValid() ? TR("nem rögzít · következő: %1").arg(MainWindow::loggerWhen(next))
+                                                         : TR("nincs kijelölt óra");
+                weekSum->setText(TR("Hetente %1 óra · most: %2").arg(week).arg(nowText));
+                if (keepForever->isChecked())
+                    size->setText(TR("Helyigény: kb. %1 MB óránként, %2 GB hetente; örök megőrzésnél a mappa folyamatosan nő.")
+                                      .arg(mbHour).arg(i18n::locale().toString(gbHour * week, 'f', 1)));
+                else
+                    size->setText(TR("Helyigény: kb. %1 MB óránként, %2 GB a teljes megőrzési időre.")
+                                      .arg(mbHour).arg(i18n::locale().toString(gbHour * week * days->value() / 7.0, 'f', 1)));
+                return;
+            }
+            if (keepForever->isChecked()) {
+                const double gbDay = kbps->currentData().toInt() * 1000.0 / 8 * 3600 * 24 / 1e9;
+                size->setText(TR("Helyigény: kb. %1 MB óránként, %2 GB naponta; örök megőrzésnél a mappa folyamatosan nő.")
+                                  .arg(mbHour).arg(i18n::locale().toString(gbDay, 'f', 1)));
+                return;
+            }
             const double gb = kbps->currentData().toInt() * 1000.0 / 8 * 3600 * 24 * days->value() / 1e9;
             size->setText(TR("Helyigény: kb. %1 MB óránként, %2 GB a teljes megőrzési időre.")
-                              .arg(kbps->currentData().toInt() * 1000 / 8 * 3600 / 1000000)
+                              .arg(mbHour)
                               .arg(i18n::locale().toString(gb, 'f', 1)));
         };
         estimate();
         connect(kbps, &QComboBox::activated, this, estimate);
         connect(days, &QSpinBox::valueChanged, this, estimate);
+        connect(keepForever, &QCheckBox::toggled, this, estimate);
+        connect(weekly, &QToolButton::toggled, this, estimate);
+        grid->changed = estimate;
         connect(browse, &QPushButton::clicked, this, [this, folder] {
             const QString d = QFileDialog::getExistingDirectory(this, TR("Az adásrögzítés mappája"),
                                                                 folder->text().isEmpty() ? ProgramLogger::defaultFolder() : folder->text());
@@ -530,12 +681,14 @@ SettingsDialog::SettingsDialog(MainWindow *main) : QDialog(main), main_(main)
             QDir().mkpath(d);
             QDesktopServices::openUrl(QUrl::fromLocalFile(d));
         });
-        connect(apply, &QPushButton::clicked, this, [this, on, folder, kbps, days, status] {
+        connect(apply, &QPushButton::clicked, this, [this, on, folder, kbps, days, keepForever, status, weekly, grid] {
             QSettings s;
             s.setValue("logger/enabled", on->isChecked());
+            s.setValue("logger/weekly", weekly->isChecked());
+            s.setValue("logger/hours", ProgramLogger::Config::hoursString(grid->hours()));
             s.setValue("logger/folder", QDir::fromNativeSeparators(folder->text().trimmed()));
             s.setValue("logger/kbps", kbps->currentData().toInt());
-            s.setValue("logger/days", days->value());
+            s.setValue("logger/days", keepForever->isChecked() ? 0 : days->value());
             main_->configureLogger();
             status->setText(TR("Állapot: %1").arg(main_->loggerStatus()));
         });
@@ -586,12 +739,22 @@ SettingsDialog::SettingsDialog(MainWindow *main) : QDialog(main), main_(main)
         tg->addWidget(new QLabel(TR("Minőség")), 2, 0);
         tg->addWidget(tkbps, 2, 1, Qt::AlignLeft);
         auto *tdays = new QSpinBox;
-        tdays->setRange(0, 3650);
+        tdays->setRange(1, 3650);
         tdays->setSuffix(TR(" nap"));
-        tdays->setSpecialValueText(TR("soha nem töröl"));
-        tdays->setValue(ts.value("talk/days", 30).toInt());
+        const int talkDays = ts.value("talk/days", 30).toInt();
+        tdays->setValue(talkDays > 0 ? talkDays : 30);
+        auto *tforever = new QCheckBox(TR("Örökre megőrzés (soha nem töröl)"));
+        tforever->setObjectName("talkForever");
+        tforever->setChecked(talkDays <= 0);
+        tdays->setEnabled(!tforever->isChecked());
+        connect(tforever, &QCheckBox::toggled, tdays, [tdays](bool on) { tdays->setEnabled(!on); });
+        auto *tkeepRow = new QHBoxLayout;
+        tkeepRow->addWidget(tdays);
+        tkeepRow->addSpacing(12);
+        tkeepRow->addWidget(tforever);
+        tkeepRow->addStretch(1);
         tg->addWidget(new QLabel(TR("Megőrzés")), 3, 0);
-        tg->addWidget(tdays, 3, 1, Qt::AlignLeft);
+        tg->addLayout(tkeepRow, 3, 1, 1, 3);
         root->addLayout(tg);
         auto *tapplyRow = new QHBoxLayout;
         auto *tapply = new QPushButton(TR("Alkalmazás"));
@@ -613,13 +776,13 @@ SettingsDialog::SettingsDialog(MainWindow *main) : QDialog(main), main_(main)
             QDir().mkpath(d);
             QDesktopServices::openUrl(QUrl::fromLocalFile(d));
         });
-        connect(tapply, &QPushButton::clicked, this, [this, ton, trig, tfolder, tkbps, tdays, tstatus] {
+        connect(tapply, &QPushButton::clicked, this, [this, ton, trig, tfolder, tkbps, tdays, tforever, tstatus] {
             QSettings s;
             s.setValue("talk/enabled", ton->isChecked());
             s.setValue("talk/trigger", trig->currentData().toInt());
             s.setValue("talk/folder", QDir::fromNativeSeparators(tfolder->text().trimmed()));
             s.setValue("talk/kbps", tkbps->currentData().toInt());
-            s.setValue("talk/days", tdays->value());
+            s.setValue("talk/days", tforever->isChecked() ? 0 : tdays->value());
             main_->configureTalk();
             tstatus->setText(TR("Állapot: %1").arg(main_->talkStatus()));
         });
@@ -868,27 +1031,44 @@ SettingsDialog::SettingsDialog(MainWindow *main) : QDialog(main), main_(main)
         auto *exportBtn = mkBtn(TR("Exportálás…"), "schemeExport");
         root->addLayout(schemeBtns);
 
+        // Olvashatóság: a túl halvány vagy túl sötét szöveget a program magától igazítja (a beállított színek maradnak).
+        auto *autoCon = new QCheckBox(TR("Olvasható szöveg biztosítása (ajánlott)"));
+        autoCon->setObjectName("autoContrast");
+        autoCon->setChecked(theme::autoContrast());
+        root->addWidget(autoCon);
+        small(TR("Ha egy szöveg túl hasonló a hátteréhez, a program magától sötétebbre vagy világosabbra állítja; a színes "
+                 "felületeken (gombok, címkék, betűjelek) a felirat a háttérhez igazodik. A választott színek maradnak; csak ha a "
+                 "háttér vagy a gombok színe ütközik a szöveggel (pl. világos háttér sötét panelekkel), azok világossága igazodik."));
+
         cap(TR("ALAPSZÍNEK"));
         small(TR("A köztes árnyalatokat (kijelölés, sávok, halványabb keretek) a program ezekből számolja ki."));
         auto *grid = new QGridLayout;
         grid->setHorizontalSpacing(10);
         grid->setVerticalSpacing(6);
         QHash<QString, QPushButton *> roleButtons;
+        QHash<QString, QLabel *> contrastBadges;     // a szöveg és a halvány szöveg kontrasztja a paneleken
         int n = 0;
         for (const theme::Role &r : theme::roles()) {
-            if (r.key.startsWith(QLatin1String("player"))) continue;
+            if (r.key.startsWith(QLatin1String("player")) || r.key.startsWith(QLatin1String("meter"))) continue;
             auto *l = new QLabel(i18n::text(r.label));
             l->setToolTip(i18n::text(r.hint));
             auto *b = colorButton(r.key, r.def, i18n::text(r.label));
             b->setToolTip(i18n::text(r.hint));
-            const int row = n % 5, col = (n / 5) * 2;
+            const int row = n % 5, col = (n / 5) * 3;
             grid->addWidget(l, row, col);
             grid->addWidget(b, row, col + 1);
+            if (r.key == QLatin1String("text") || r.key == QLatin1String("muted")) {
+                auto *badge = new QLabel;
+                badge->setObjectName(r.key == QLatin1String("text") ? "contrastText" : "contrastMuted");
+                theme::rawCss(badge);
+                grid->addWidget(badge, row, col + 2);
+                contrastBadges[r.key] = badge;
+            }
             roleButtons[r.key] = b;
             ++n;
         }
-        grid->setColumnMinimumWidth(2, 140);
-        grid->setColumnStretch(4, 1);
+        grid->setColumnMinimumWidth(2, 120);
+        grid->setColumnStretch(6, 1);
         root->addLayout(grid);
         auto *contrastWarn = new QLabel;
         contrastWarn->setObjectName("contrastWarn");
@@ -919,7 +1099,7 @@ SettingsDialog::SettingsDialog(MainWindow *main) : QDialog(main), main_(main)
         root->addLayout(accRow);
 
         cap(TR("A LEJÁTSZÓK SZÍNEI"));
-        small(TR("Az A, B és C lejátszó betűjele, a mini mixer, a hullámforma és a playlist sorainak jelölése."));
+        small(TR("Az A, B és C lejátszó betűjele, a mini mixer, a hullámforma és a playlist sorainak jelölése; adás közben a lejátszó kerete és a hátralévő idő is."));
         auto *pl = new QFormLayout;
         pl->setFieldGrowthPolicy(QFormLayout::FieldsStayAtSizeHint);
         for (int i = 0; i < 3; ++i) {
@@ -930,6 +1110,37 @@ SettingsDialog::SettingsDialog(MainWindow *main) : QDialog(main), main_(main)
             roleButtons[key] = b;
         }
         root->addLayout(pl);
+
+        // Szintjelzők: a keverő, a lejátszók és a mikrofon szintjelzőinek három színe.
+        cap(TR("SZINTJELZŐK"));
+        small(TR("A keverő, a lejátszók és a mikrofon szintjelzőinek színe: alacsony (−12 dB alatt), közepes (−12 és −3 dB "
+                 "között) és csúcs (−3 dB fölött, túlvezérlés)."));
+        auto *meterRow = new QHBoxLayout;
+        meterRow->setSpacing(8);
+        for (int i = 0; i < 3; ++i) {
+            const theme::Role *role = nullptr;
+            for (const theme::Role &r : theme::roles())
+                if (r.key == QStringLiteral("meter%1").arg(i)) role = &r;
+            if (!role) continue;
+            auto *l = new QLabel(i18n::text(role->label));
+            l->setToolTip(i18n::text(role->hint));
+            auto *b = colorButton(role->key, role->def, i18n::text(role->label));
+            b->setToolTip(i18n::text(role->hint));
+            meterRow->addWidget(l);
+            meterRow->addWidget(b);
+            meterRow->addSpacing(8);
+            roleButtons[role->key] = b;
+        }
+        auto *meterReset = new QPushButton(TR("Gyári"));
+        meterReset->setObjectName("meterReset");
+        meterReset->setToolTip(TR("A kiválasztott séma szintjelző-színei."));
+        meterRow->addWidget(meterReset);
+        meterRow->addStretch(1);
+        root->addLayout(meterRow);
+        auto *meterPreview = new QLabel;
+        meterPreview->setObjectName("meterPreview");
+        root->addWidget(meterPreview);
+
         auto *revertBtn = new QPushButton(TR("Visszaállítás"));
         revertBtn->setObjectName("schemeRevert");
         revertBtn->setToolTip(TR("A kiválasztott séma mentett színei."));
@@ -967,12 +1178,50 @@ SettingsDialog::SettingsDialog(MainWindow *main) : QDialog(main), main_(main)
             renameBtn->setEnabled(user);
             deleteBtn->setEnabled(user);
             revertBtn->setEnabled(mod && !sel.id.isEmpty());
+            // A kontrasztcímkék a szöveg és a halvány szöveg mellett (a paneleken mérve).
+            for (const auto &[key, minC] : {std::pair<const char *, double>{"text", 4.5}, {"muted", 3.2}}) {
+                QLabel *badge = contrastBadges.value(QLatin1String(key));
+                if (!badge) continue;
+                const double cc = theme::contrast(cur.value(QLatin1String(key)), cur.value(QStringLiteral("panel")));
+                const bool ok = cc >= minC;
+                const QString num = QLocale().toString(cc, 'f', 1) + QStringLiteral(":1");
+                badge->setText(ok ? num + QStringLiteral(" ✓") : theme::autoContrast() ? TR("%1 · igazítva").arg(num) : TR("%1 · gyenge").arg(num));
+                badge->setToolTip(ok ? TR("Jól olvasható a paneleken.")
+                                     : theme::autoContrast() ? TR("Túl kevés a kontraszt a paneleken: a program világosabbra vagy sötétebbre igazítja.")
+                                                             : TR("Túl kevés a kontraszt a paneleken: kapcsold be az olvasható szöveg biztosítását, vagy válassz más színt."));
+                const char *bgc = ok ? "#13261c" : theme::autoContrast() ? "#2d2210" : "#2e1514";
+                const char *fgc = ok ? "#8ff0bb" : theme::autoContrast() ? "#ffd28a" : "#ffb3ac";
+                badge->setStyleSheet(QStringLiteral("QLabel { background: %1; color: %2; border-radius: 9px; padding: 2px 8px; font-size: 12px; font-weight: 600; }")
+                                         .arg(QLatin1String(bgc), QLatin1String(fgc)));
+            }
+            {
+                // A szintjelző mintasávja
+                const int w = 420, h = 12;
+                QPixmap pm(w * devicePixelRatioF(), h * devicePixelRatioF());
+                pm.setDevicePixelRatio(devicePixelRatioF());
+                pm.fill(Qt::transparent);
+                QPainter p(&pm);
+                p.setRenderHint(QPainter::Antialiasing);
+                p.setPen(Qt::NoPen);
+                const QColor m0 = cur.value(QStringLiteral("meter0")), m1 = cur.value(QStringLiteral("meter1")), m2 = cur.value(QStringLiteral("meter2"));
+                const double a = 48.0 / 60.0, b = 57.0 / 60.0;
+                p.setBrush(m0);
+                p.drawRoundedRect(QRectF(0, 0, w, h), 3, 3);
+                p.fillRect(QRectF(w * a, 0, w * (b - a), h), m1);
+                p.setBrush(m2);
+                p.drawRoundedRect(QRectF(w * b, 0, w * (1 - b), h), 3, 3);
+                p.fillRect(QRectF(w * b, 0, 3, h), m2);
+                p.end();
+                meterPreview->setPixmap(pm);
+            }
             // Olvashatóság: a szöveg és a háttér, illetve a panel kontrasztja.
             const double c1 = theme::contrast(cur.value(QStringLiteral("text")), cur.value(QStringLiteral("bg")));
             const double c2 = theme::contrast(cur.value(QStringLiteral("text")), cur.value(QStringLiteral("panel")));
             const double c3 = theme::contrast(cur.value(QStringLiteral("muted")), cur.value(QStringLiteral("panel")));
             const double worst = std::min({c1, c2});
-            if (worst < 4.5)
+            if (theme::autoContrast())
+                contrastWarn->clear();      // a program igazítja; a címkék mutatják
+            else if (worst < 4.5)
                 contrastWarn->setText(TR("Figyelem: a szöveg nehezen olvasható ezen a háttéren (kontraszt %1:1, legalább 4,5:1 ajánlott).")
                                           .arg(QLocale().toString(worst, 'f', 1)));
             else if (c3 < 3.0)
@@ -1000,6 +1249,21 @@ SettingsDialog::SettingsDialog(MainWindow *main) : QDialog(main), main_(main)
                 if (c.isValid()) changeRole(key, c);
             });
         }
+        connect(autoCon, &QCheckBox::toggled, this, [refresh](bool on) {
+            theme::setAutoContrast(on);
+            refresh();
+        });
+        connect(meterReset, &QPushButton::clicked, this, [refresh] {
+            // A kiválasztott séma (ha nincs: a gyári) szintjelző-színei
+            const theme::Scheme sel = theme::scheme(theme::currentSchemeId());
+            theme::Colors cur = theme::currentColors();
+            for (int i = 0; i < 3; ++i) {
+                const QString k = QStringLiteral("meter%1").arg(i);
+                cur[k] = sel.id.isEmpty() ? theme::defaultColors().value(k) : sel.colors.value(k);
+            }
+            theme::setCurrentColors(cur, QString());
+            refresh();
+        });
         for (const auto &[t, c] : presetButtons) {
             const QColor col = c;
             connect(t, &QToolButton::clicked, this, [changeRole, col] { changeRole(QStringLiteral("accent"), col); });
@@ -1122,6 +1386,16 @@ SettingsDialog::SettingsDialog(MainWindow *main) : QDialog(main), main_(main)
         refresh();
 
         cap(TR("ELRENDEZÉS"));
+        auto *clean = new QCheckBox(TR("Letisztult főablak"));
+        clean->setObjectName("cleanUi");
+        clean->setChecked(main_->cleanUi());
+        root->addWidget(clean);
+        small(TR("Egysoros fejléc: a menü a ☰ gomb alatt (Alt+betűvel is nyílik), a Beállítások a ⚙ gombon; az Átmenetek és "
+                 "az Üzemmód az Adásvezérlés panelen; tömör keverő (a „Keverő ▸” gombbal kinyitható); a Számkérések, a "
+                 "Jegyzetek és az Infó a jobb szélső sávból; zárolt elrendezésben a panelek címsor nélkül. Minden funkció "
+                 "megmarad. Az Elrendezés menüből is átkapcsolható."));
+        connect(clean, &QCheckBox::toggled, this, [this](bool on) { main_->setCleanUi(on); });
+
         auto *strip = new QCheckBox(TR("A, B, C lejátszó sávja a fő lejátszó alatt"));
         strip->setObjectName("playerStrip");
         strip->setChecked(MainWindow::playerStripVisible());
@@ -1255,6 +1529,9 @@ SettingsDialog::SettingsDialog(MainWindow *main) : QDialog(main), main_(main)
         root->addStretch(1);
     }
 
+    addPresenterPage(newPage(TR("Műsorvezetői nézet")), main_->database());
+    addShortcutsPage(newPage(TR("Gyorsbillentyűk")));
+
     root = newPage(TR("MIDI"));
     if (MidiControl *mc = MidiControl::instance()) {
         auto cap = [&](const QString &t) {
@@ -1294,8 +1571,8 @@ SettingsDialog::SettingsDialog(MainWindow *main) : QDialog(main), main_(main)
         cap(TR("VEZÉRLÉS"));
         small(TR("Tanuló mód: kattints a művelet „Tanítás” gombjára, majd nyomd meg a gombot vagy mozdítsd meg a fadert az "
                  "eszközön. Gombhoz: indítás és leállítás, következő, kiúsztatás, cartwall. Faderhez: hangerő (a fader teteje "
-                 "0 dB) vagy fader-indítás (a fader felhúzására indul, lehúzására megáll a lejátszó). Egy fader lehet egyszerre "
-                 "hangerő és fader-indítás is."));
+                 "0 dB) vagy fader-indítás (a fader felhúzására indul, lehúzására megáll a lejátszó; a mikrofon faderénél "
+                 "bekapcsol, illetve kikapcsol az ON AIR). Egy fader lehet egyszerre hangerő és fader-indítás is."));
         auto *table = new QTableWidget(0, 4);
         table->setObjectName("midiBindings");
         table->setHorizontalHeaderLabels({TR("Művelet"), TR("Vezérlő"), QString(), QString()});
@@ -2009,6 +2286,19 @@ SettingsDialog::SettingsDialog(MainWindow *main) : QDialog(main), main_(main)
             auto ms = [](QDoubleSpinBox *s) { return QString::number(qRound(s->value() * 1000)); };
             db->setSetting("dead_air_guard", deadOn->isChecked() ? "1" : "0");
             db->setSetting("dead_air_ms", ms(deadSec));
+            main_->reloadMixSettings();
+        });
+
+        caption(TR("ASSZISZTÁLT MÓD"));
+        auto *assistAuto = new QCheckBox(TR("A kézzel beállított átmenet asszisztált módban is magától indul"));
+        assistAuto->setObjectName("assistAutoTransitions");
+        assistAuto->setChecked(db->setting("assist_auto_transitions", "0") == QLatin1String("1"));
+        root->addWidget(assistAuto);
+        note(TR("Ha két elem közé a Mix editorban vagy a playlist mini mix editorában átmenetet állítottál be, a következő "
+                "elem a mix pontnál magától indul, nem kell a jobb Ctrl. A többi elem továbbra is rád vár. A playlistben az "
+                "ilyen átmenet jele zöld „MIX ▶”. A fix időpontú elem asszisztált módban így sem indul magától."));
+        connect(assistAuto, &QCheckBox::toggled, this, [=, this](bool on) {
+            db->setSetting("assist_auto_transitions", on ? "1" : "0");
             main_->reloadMixSettings();
         });
     }
@@ -2790,8 +3080,10 @@ SettingsDialog::SettingsDialog(MainWindow *main) : QDialog(main), main_(main)
         backend_->setEnabled(!any);
         for (int ch = 0; ch < kRows; ++ch) {
             const bool busy = main_->channelBusy(channelOf(ch));
-            device_[ch]->setEnabled(!busy);
-            state_[ch]->setText(busy ? TR("szól – zárolva") : QString());
+            const bool unused = ch == 2 && main_->playerCount() < MainWindow::kPlayers && !busy;
+            device_[ch]->setEnabled(!busy && !unused);
+            test_[ch]->setEnabled(!unused);
+            state_[ch]->setText(busy ? TR("szól – zárolva") : unused ? TR("nem használt (2 lejátszó)") : QString());
         }
     });
     timer->start(250);

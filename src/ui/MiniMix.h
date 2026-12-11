@@ -23,6 +23,7 @@ public:
 signals:
     void mixChanged(qint64 mixOutMs);          // az egér felengedésekor
     void dragging(qint64 mixOutMs);            // húzás közben
+    void timeClicked(qint64 outMs);            // kattintás (nem húzás): előhallgatás innen, a kimenő elem idejében
 
 protected:
     void paintEvent(QPaintEvent *) override;
@@ -60,6 +61,7 @@ public:
 signals:
     void mixChanged(qint64 mixOutMs);
     void previewRequested();
+    void previewFromRequested(qint64 outMs);   // kattintás a hullámformán: előhallgatás onnan
     void resetRequested();
     void editorRequested();
 

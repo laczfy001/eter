@@ -179,17 +179,21 @@ void MeterWidget::paintEvent(QPaintEvent *)
         const double db = 20.0 * std::log10(v);
         return std::clamp((db + 60.0) / 60.0, 0.0, 1.0);   // −60 … 0 dB
     };
-    const double hot = (60.0 - 3.0) / 60.0;               // −3 dB fölött piros
+    const double mid = (60.0 - 12.0) / 60.0, hot = (60.0 - 3.0) / 60.0;   // −12 dB fölött közepes, −3 dB fölött csúcs
     int y = 0;
     for (float v : {l_, r_}) {
         p.setBrush(theme::bg);
         p.drawRoundedRect(QRectF(0, y, w, bar_), 2, 2);
         const double f = frac(v);
         if (f > 0) {
-            p.setBrush(theme::green);
-            p.drawRoundedRect(QRectF(0, y, w * std::min(f, hot), bar_), 2, 2);
+            p.setBrush(theme::meterColor(0));
+            p.drawRoundedRect(QRectF(0, y, w * std::min(f, mid), bar_), 2, 2);
+            if (f > mid) {
+                p.setBrush(theme::meterColor(1));
+                p.drawRect(QRectF(w * mid, y, w * (std::min(f, hot) - mid), bar_));
+            }
             if (f > hot) {
-                p.setBrush(theme::red);
+                p.setBrush(theme::meterColor(2));
                 p.drawRect(QRectF(w * hot, y, w * (f - hot), bar_));
             }
         }

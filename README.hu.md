@@ -16,13 +16,23 @@ tartalék playout egyetlen asztali alkalmazásban.
 
 ![Az adásban lévő lejátszó: az előadó fotója és adatai, a hullámforma az automatikus mix pontjával (→ B)](docs/screenshots/player.png)
 
+- **Első beállítás varázsló**: új telepítéskor lépésenként végigvezet a nyelven és a megjelenésen, a lejátszók számán
+  (kettő vagy három), a kimeneteken és a mikrofon-lehalkításon, a zenemappákon és az alap kategóriákon, a streamen és az
+  adásrögzítésen. Minden lépés kihagyható; később az *Eszközök → Első beállítás varázsló…* menüből újra indítható.
+- **Műsorvezetői nézet** (F11, *Ablakok* menü vagy a menüsor jobb oldali gombja): egyetlen, nagy betűs képernyő annak, aki
+  csak műsort vezet: mi szól és mennyi van hátra (intró-visszaszámlálással, mix ponttal), a következő elem nagy
+  indítógombbal, a következő fix pont, az utána jövő elemek, nagy mikrofongomb, a jegyzetek és hat gyorsgomb a cartwallból.
+  A blokkok, a szövegméret és a gyorsgombok fala a *Beállítások → Műsorvezetői nézet* lapon állítható; indításkor is
+  megnyílhat, zárolt módban a teljes nézethez PIN-kód kell.
 - **Három lejátszó (A, B, C)**, ebből a főablakban egy látszik: az, amelyik adásban van. Alatta egy sáv mutatja
   mindhármat (ADÁSBAN / KIÚSZIK / KÉSZENLÉT, cím, idő, kimenet), és amíg szól, a voice trackot is; a sávon egy
   lejátszóra kattintva az látszik. Három lejátszóval egy zene, egy jingle és a következő zene egyszerre is szólhat
   (a következő dal már a jingle alatt indul, miközben az előző még kiúszik), automata és asszisztált módban is.
+  Ha kevesebb kell, **két lejátszóval (A, B)** is lehet dolgozni (*Beállítások → Általános és hang → Lejátszók*): a C ekkor eltűnik.
   Hullámforma, intro-visszaszámláló, mix pont a hullámformán, automata vagy asszisztált átúsztatás. Az adásban
   lévő elem utolsó 10 másodpercében piros visszaszámláló jelenik meg az ablak alján (automata módban a mix pontig
-  számol); nem kattintható.
+  számol); nem kattintható. Ha kéred, a kézzel beállított átmenet (Mix editor, a playlist mini mix editora)
+  asszisztált módban is magától indítja a következő elemet (*Beállítások → Automatikus mix*).
   Minden csatorna (A, B és C lejátszó, előhallgatás, cartwall) külön hangkártyára tehető.
 - **Mixdown**: elemek sorozata voice trackekkel, saját idővonalon (az átmenetek az okos mix szerint állnak be, utána
   szabadon állíthatók; a voice track oda kerül, ahová az idővonalon kattintottál), és kikeverés egyetlen MP3 vagy WAV fájlba, amely a hangtár „Mixdown” kategóriájába is bekerül.
@@ -102,7 +112,8 @@ tartalék playout egyetlen asztali alkalmazásban.
   ![A Stream fül: az enkóderek kártyái, a kifelé menő sávszél és a kijelölt enkóder beállításai](docs/screenshots/stream-encoders.png)
 - **MIDI-vezérlés** (*Beállítások → MIDI*): MIDI-keverőpult (például RØDECaster Pro) vagy kontroller, tanuló móddal: a
   gombok indítják és leállítják a lejátszókat, a Következő, a kiúsztatás és a cartwall gombjai; a faderek hangerőt
-  állítanak, vagy fader-indításként működnek.
+  állítanak, vagy fader-indításként működnek; a mikrofon fadere felhúzva bekapcsolja, lehúzva kikapcsolja a
+  Mikrofon (ON AIR) gombot.
 - **Külső SQL szerver** (MySQL / MariaDB, *Beállítások → SQL szerver*): a szerver a fő tároló, helyi tartalékkal,
   így az adás sosem függ a hálózattól; a meglévő adatbázis átvihető (migrálás).
 - **Saját elrendezés**: a nem használt lapok elrejthetők (*Beállítások → Lapok*); minden lista oszlopai
@@ -132,7 +143,7 @@ tartalék playout egyetlen asztali alkalmazásban.
 
 ### Előkészítés
 
-- **Hangtár** SQLite adatbázisban, saját kategóriákkal, fájlok és egész mappák importálásával,
+- **Hangtár** SQLite adatbázisban, saját kategóriákkal (egy elem további kategóriákban is lehet, például egy dal a Zenében és az Ünnepiben is), fájlok és egész mappák importálásával,
   elemszerkesztővel (cím, előadó, album, év, kategória, kezdőpont, intro és outro jelölő).
 - **Ütemező** (1920×1080-nál kisebb képernyőn külön ablakban nyílik): órasémák kategóriákból, fix idejű elemekkel, kitöltéssel, jegyzet sorokkal, soronkénti sweeperrel és elemenkénti átmenettel (egymás után, az előző végére, a következő intrójára, kiúsztatás; „a következő szám intrójára” egy elemre vagy egy egész kategóriára, például a sweeperekre is beállítható),
   több heti rács kézi vagy időszak szerinti váltással, előadó- (az „A and B” két előadó) és számismétlési szabályok, automatikus előre generálás. Az elemeknek energiája (1–5), tempója (a hangból

@@ -137,13 +137,35 @@ void ChannelMixer::feed(int strip, float peakL, float peakR)
     } else if (--s.holdTicks <= 0) {
         s.holdDb = std::max(-100.0, s.holdDb - 0.75);
     }
-    update(stripRect(strip).toAlignedRect());
+    if (compact_) update();
+    else update(stripRect(strip).toAlignedRect());
+}
+
+int ChannelMixer::shownCount() const
+{
+    int n = 0;
+    for (int i = 0; i < Count; ++i) n += hidden_[i] ? 0 : 1;
+    return std::max(1, n);
+}
+
+int ChannelMixer::slotOf(int strip) const
+{
+    int slot = 0;
+    for (int i = 0; i < strip; ++i) slot += hidden_[i] ? 0 : 1;
+    return slot;
+}
+
+void ChannelMixer::setStripHidden(int strip, bool hidden)
+{
+    if (strip < 0 || strip >= Count || hidden_[strip] == hidden) return;
+    hidden_[strip] = hidden;
+    update();
 }
 
 QRectF ChannelMixer::stripRect(int i) const
 {
-    const double w = double(width()) / Count;
-    return QRectF(i * w, 0, w, height());
+    const double w = double(width()) / shownCount();
+    return QRectF(slotOf(i) * w, 0, w, height());
 }
 
 QRectF ChannelMixer::meterRect(int i) const
@@ -178,7 +200,10 @@ double ChannelMixer::dbAt(const QRectF &m, double y) const
 int ChannelMixer::stripAt(const QPoint &p) const
 {
     if (width() <= 0) return -1;
-    return std::clamp(int(p.x() * Count / width()), 0, int(Count) - 1);
+    const int slot = std::clamp(int(p.x() * shownCount() / width()), 0, shownCount() - 1);
+    for (int i = 0; i < Count; ++i)
+        if (!hidden_[i] && slotOf(i) == slot) return i;
+    return -1;
 }
 
 static QString dbText(double db)
@@ -189,15 +214,70 @@ static QString dbText(double db)
     return t.replace(QLatin1Char('-'), QStringLiteral("−"));
 }
 
+void ChannelMixer::setCompact(bool on)
+{
+    if (compact_ == on) return;
+    compact_ = on;
+    drag_ = -1;
+    setCursor(Qt::ArrowCursor);
+    updateGeometry();
+    update();
+}
+
+void ChannelMixer::paintCompact(QPainter &p)
+{
+    // Kis oszlopok: a két csatorna nagyobbika, alul a betűjel; az adásban lévő lejátszóé kiemelve.
+    int n = 0;
+    for (int i = 0; i < Count; ++i)
+        if (!hidden_[i]) ++n;
+    if (!n) return;
+    const double labelH = 12, gap = 4;
+    const double slot = (width() - gap * (n + 1)) / n;
+    const double w = std::min(slot, 14.0);
+    const QRectF area(0, 2, width(), height() - labelH - 4);
+    QFont f = font();
+    f.setPixelSize(9);
+    f.setBold(true);
+    p.setFont(f);
+    int k = 0;
+    for (int i = 0; i < Count; ++i) {
+        if (hidden_[i]) continue;
+        const S &s = strips_[i];
+        const QRectF col(gap + k * (slot + gap) + (slot - w) / 2, area.top(), w, area.height());
+        p.setPen(Qt::NoPen);
+        p.setBrush(theme::c("#16181d"));
+        p.drawRoundedRect(col, 2, 2);
+        const double lvl = s.muted ? -100.0 : std::max(s.levelL, s.levelR);
+        const double h = posOf(lvl) * col.height();
+        if (h > 0.5) {
+            p.setBrush(lvl > -3 ? theme::meterColor(2) : lvl > -12 ? theme::meterColor(1) : theme::meterColor(0));
+            p.drawRoundedRect(QRectF(col.left(), col.bottom() - h, col.width(), h), 2, 2);
+        }
+        p.setPen(s.onAir ? color(i) : s.muted ? theme::c("#6b727c") : theme::c("#9aa3af"));
+        p.drawText(QRectF(col.left() - 4, col.bottom() + 2, col.width() + 8, labelH), Qt::AlignCenter, label(i));
+        ++k;
+    }
+}
+
 void ChannelMixer::paintEvent(QPaintEvent *)
 {
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing);
+    if (compact_) {
+        paintCompact(p);
+        return;
+    }
     QFont f = font();
     for (int i = 0; i < Count; ++i) {
+        if (hidden_[i]) continue;
         const S &s = strips_[i];
         const QRectF sr = stripRect(i);
-        if (i == Out) p.fillRect(sr.adjusted(1, 0, -1, 0), theme::c("#22262e"));
+        if (i == Out) {
+            // A kimenet csak finoman válik el: a panel színe egy árnyalattal a szöveg felé.
+            const QColor a = theme::panel, b = theme::text;
+            p.fillRect(sr.adjusted(1, 0, -1, 0), QColor::fromRgbF(a.redF() + (b.redF() - a.redF()) * 0.04, a.greenF() + (b.greenF() - a.greenF()) * 0.04,
+                                                                  a.blueF() + (b.blueF() - a.blueF()) * 0.04));
+        }
         // Címke (az adásban lévő lejátszóé kiemelve; némítva áthúzva)
         f.setPixelSize(11);
         f.setBold(true);
@@ -211,7 +291,7 @@ void ChannelMixer::paintEvent(QPaintEvent *)
             p.setBrush(theme::c("#4cc38a"));
             p.drawRoundedRect(lr.adjusted(4, 1, -4, -1), 3, 3);
         }
-        p.setPen(signal ? theme::c("#101215") : s.muted ? theme::c("#6b727c") : color(i));
+        p.setPen(signal ? theme::onColor(theme::c("#4cc38a")) : s.muted ? theme::c("#6b727c") : color(i));
         p.drawText(lr, Qt::AlignCenter, label(i));
         f.setStrikeOut(false);
         // Jelszint: két sáv, a 0 dB fölött sárga, −6 fölött borostyán
@@ -227,22 +307,23 @@ void ChannelMixer::paintEvent(QPaintEvent *)
             const double y = yOf(m, lv);
             if (y < bar.bottom() - 0.5) {
                 QLinearGradient g(bar.bottomLeft(), bar.topLeft());
-                g.setColorAt(0.0, theme::c("#3fd0b5"));
-                g.setColorAt(posOf(-12), theme::c("#3fd0b5"));
-                g.setColorAt(posOf(-6), theme::c("#f5a524"));
-                g.setColorAt(posOf(0), theme::c("#ff5a4f"));
-                g.setColorAt(1.0, theme::c("#ff5a4f"));
+                // A szintjelző színei (Beállítások → Megjelenés → Szintjelzők)
+                g.setColorAt(0.0, theme::meterColor(0));
+                g.setColorAt(posOf(-12), theme::meterColor(0));
+                g.setColorAt(posOf(-6), theme::meterColor(1));
+                g.setColorAt(posOf(0), theme::meterColor(2));
+                g.setColorAt(1.0, theme::meterColor(2));
                 p.setBrush(g);
                 p.drawRect(QRectF(bar.left(), y, bar.width(), bar.bottom() - y));
             }
             if (s.holdDb > -90) {
                 const double hy = yOf(m, s.holdDb);
-                p.fillRect(QRectF(bar.left(), hy - 1, bar.width(), 2), theme::c("#ffd58a"));
+                p.fillRect(QRectF(bar.left(), hy - 1, bar.width(), 2), theme::meterColor(1).lighter(125));
             }
         }
         // Túlvezérlés-jelző (kattintásra törlődik)
         p.setPen(Qt::NoPen);
-        p.setBrush(s.clip ? theme::c("#ff5a4f") : theme::c("#2a2d33"));
+        p.setBrush(s.clip ? theme::meterColor(2) : theme::c("#2a2d33"));
         p.drawRoundedRect(clipRect(i), 1.5, 1.5);
         // 0 dB jel és a fader
         const double y0 = yOf(m, 0.0);
@@ -277,6 +358,7 @@ void ChannelMixer::paintEvent(QPaintEvent *)
 
 void ChannelMixer::mousePressEvent(QMouseEvent *e)
 {
+    if (compact_) return;
     const int i = stripAt(e->position().toPoint());
     if (i < 0 || e->button() != Qt::LeftButton) return;
     const QPointF pt = e->position();
@@ -302,6 +384,7 @@ void ChannelMixer::mousePressEvent(QMouseEvent *e)
 
 void ChannelMixer::mouseMoveEvent(QMouseEvent *e)
 {
+    if (compact_) return;
     const QPointF pt = e->position();
     if (drag_ < 0) {
         const int i = stripAt(pt.toPoint());
@@ -323,12 +406,14 @@ void ChannelMixer::mouseReleaseEvent(QMouseEvent *)
 
 void ChannelMixer::mouseDoubleClickEvent(QMouseEvent *e)
 {
+    if (compact_) return;
     const int i = stripAt(e->position().toPoint());
     if (i >= 0 && meterRect(i).adjusted(-2, -6, 2, 6).contains(e->position())) setDb(i, 0.0);
 }
 
 void ChannelMixer::wheelEvent(QWheelEvent *e)
 {
+    if (compact_) return;
     const int i = stripAt(e->position().toPoint());
     if (i < 0) return;
     const int delta = e->angleDelta().y() != 0 ? e->angleDelta().y() : e->angleDelta().x();
@@ -343,6 +428,7 @@ void ChannelMixer::wheelEvent(QWheelEvent *e)
 
 void ChannelMixer::contextMenuEvent(QContextMenuEvent *e)
 {
+    if (compact_) return;
     const int i = stripAt(e->pos());
     if (i < 0) return;
     QMenu menu(this);
@@ -374,6 +460,7 @@ QString ChannelMixer::debugText() const
 {
     QStringList parts;
     for (int i = 0; i < Count; ++i)
-        parts << QStringLiteral("%1=%2%3").arg(label(i), dbText(strips_[i].db), strips_[i].muted ? QStringLiteral("(M)") : QString());
+        if (!hidden_[i])
+            parts << QStringLiteral("%1=%2%3").arg(label(i), dbText(strips_[i].db), strips_[i].muted ? QStringLiteral("(M)") : QString());
     return parts.join(QLatin1Char(' '));
 }

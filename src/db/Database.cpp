@@ -436,6 +436,24 @@ bool Database::open(const QString &path, QString *err)
             }
         v = 24;
     }
+    if (v == 24) {
+        // 25. séma: egy elem több kategóriában (a fő kategória mellett további kategóriák).
+        const char *const steps[] = {
+            "CREATE TABLE IF NOT EXISTS item_categories ("
+            " id INTEGER PRIMARY KEY,"
+            " item_id INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,"
+            " category_id INTEGER NOT NULL REFERENCES categories(id) ON DELETE CASCADE,"
+            " UNIQUE (item_id, category_id)) STRICT",
+            "CREATE INDEX IF NOT EXISTS idx_item_categories_cat ON item_categories(category_id)",
+            "PRAGMA user_version = 25",
+        };
+        for (const char *s : steps)
+            if (!q.exec(QString::fromLatin1(s))) {
+                if (err) *err = TR("Az adatbázis frissítése nem sikerült: %1").arg(q.lastError().text());
+                return false;
+            }
+        v = 25;
+    }
     housekeeping();
     return true;
 }
@@ -636,6 +654,14 @@ bool Database::updateCategory(int id, const QString &name, const QString &kind, 
 
 bool Database::deleteCategory(int id, QString *err)
 {
+    // Ha elemek további kategóriája volt, azok is változnak (a kapcsolat kaszkádolva törlődik): a hangtár újratöltődik.
+    bool hadExtras = false;
+    {
+        QSqlQuery c;
+        c.prepare("SELECT 1 FROM item_categories WHERE category_id = ? LIMIT 1");
+        c.addBindValue(id);
+        hadExtras = run(c) && c.next();
+    }
     QSqlQuery q;
     q.prepare("DELETE FROM categories WHERE id = ?");
     q.addBindValue(id);
@@ -644,6 +670,7 @@ bool Database::deleteCategory(int id, QString *err)
         return false;
     }
     emit categoriesChanged();
+    if (hadExtras) emit itemsChanged();
     return true;
 }
 
@@ -706,10 +733,26 @@ QVector<Item> Database::items()
         if ((out.size() & 4095) == 0) elog::startupKeepAlive();   // nagy hangtárnál az indítóképernyő életben marad
     }
     out.squeeze();
+    {
+        // További kategóriák (egy lekérdezéssel, nagy hangtárnál is gyors)
+        QHash<int, QVector<int>> extra;
+        QSqlQuery x(QStringLiteral("SELECT item_id, category_id FROM item_categories ORDER BY item_id, category_id"));
+        while (x.next()) extra[x.value(0).toInt()] << x.value(1).toInt();
+        if (!extra.isEmpty())
+            for (Item &it : out)
+                if (auto e = extra.constFind(it.id); e != extra.constEnd()) it.extraCategories = *e;
+    }
     itemsCache_ = out;
     itemsCacheChanges_ = changes;
     itemsCacheVersion_ = version;
     return out;
+}
+
+void Database::dropItemsCache()
+{
+    itemsCache_ = QVector<Item>();
+    itemsCacheChanges_ = -1;
+    itemsCacheVersion_ = -1;
 }
 
 Item Database::item(int id)
@@ -717,7 +760,15 @@ Item Database::item(int id)
     QSqlQuery q;
     q.prepare(QString::fromLatin1(kItemSelect) + "WHERE i.id = ?");
     q.addBindValue(id);
-    return run(q) && q.next() ? readItem(q) : Item{};
+    Item it = run(q) && q.next() ? readItem(q) : Item{};
+    if (it.id) {
+        QSqlQuery x;
+        x.prepare(QStringLiteral("SELECT category_id FROM item_categories WHERE item_id = ? ORDER BY category_id"));
+        x.addBindValue(id);
+        if (run(x))
+            while (x.next()) it.extraCategories << x.value(0).toInt();
+    }
+    return it;
 }
 
 int Database::itemCount()
@@ -729,16 +780,83 @@ int Database::itemCount()
 void Database::setItemsCategory(const QVector<int> &ids, int categoryId)
 {
     beginBatch();
-    QSqlQuery q;
+    QSqlQuery q, d;
     q.prepare("UPDATE items SET category_id = ? WHERE id = ?");
+    d.prepare("DELETE FROM item_categories WHERE item_id = ? AND category_id = ?");   // a fő kategória nem lehet további is
     for (int id : ids) {
         q.bindValue(0, categoryId);
         q.bindValue(1, id);
+        run(q);
+        d.bindValue(0, id);
+        d.bindValue(1, categoryId);
+        run(d);
+    }
+    endBatch();
+    emit categoriesChanged();
+    emit itemsChanged();
+}
+
+void Database::addItemsToCategory(const QVector<int> &ids, int categoryId)
+{
+    if (categoryId <= 0) return;
+    beginBatch();
+    QSqlQuery q;
+    // A fő kategóriájába nem kerül még egyszer.
+    q.prepare("INSERT OR IGNORE INTO item_categories (item_id, category_id) "
+              "SELECT id, ? FROM items WHERE id = ? AND category_id <> ?");
+    for (int id : ids) {
+        q.bindValue(0, categoryId);
+        q.bindValue(1, id);
+        q.bindValue(2, categoryId);
         run(q);
     }
     endBatch();
     emit categoriesChanged();
     emit itemsChanged();
+}
+
+void Database::removeItemsFromCategory(const QVector<int> &ids, int categoryId)
+{
+    beginBatch();
+    QSqlQuery q;
+    q.prepare("DELETE FROM item_categories WHERE item_id = ? AND category_id = ?");
+    for (int id : ids) {
+        q.bindValue(0, id);
+        q.bindValue(1, categoryId);
+        run(q);
+    }
+    endBatch();
+    emit categoriesChanged();
+    emit itemsChanged();
+}
+
+void Database::setItemExtraCategories(int id, const QVector<int> &categoryIds)
+{
+    beginBatch();
+    QSqlQuery d;
+    d.prepare("DELETE FROM item_categories WHERE item_id = ?");
+    d.addBindValue(id);
+    run(d);
+    QSqlQuery q;
+    q.prepare("INSERT OR IGNORE INTO item_categories (item_id, category_id) "
+              "SELECT id, ? FROM items WHERE id = ? AND category_id <> ?");
+    for (int c : categoryIds) {
+        q.bindValue(0, c);
+        q.bindValue(1, id);
+        q.bindValue(2, c);
+        run(q);
+    }
+    endBatch();
+    emit categoriesChanged();
+    emit itemsChanged();
+}
+
+QHash<int, int> Database::extraCategoryCounts()
+{
+    QHash<int, int> out;
+    QSqlQuery q(QStringLiteral("SELECT category_id, COUNT(*) FROM item_categories GROUP BY category_id"));
+    while (q.next()) out.insert(q.value(0).toInt(), q.value(1).toInt());
+    return out;
 }
 
 bool Database::itemInPlaylist(int itemId)

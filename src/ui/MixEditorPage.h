@@ -202,6 +202,7 @@ public:
     void quickSetMix(int fromEntry, int toEntry, qint64 mixOutMs);
     void quickReset(int fromEntry, int toEntry);
     void quickPreviewToggle(int fromEntry, int toEntry);
+    void quickPreviewFrom(int fromEntry, int toEntry, qint64 outMs);   // a kimenő elem idejében; ha már szól, onnan folytatja
     bool quickPreviewing(int fromEntry, int toEntry) const;
     // Az előhallgatás helye a kimenő (első) elem idejében, ms; −1: nem szól.
     qint64 previewOutMs() const;
@@ -306,6 +307,8 @@ private:
     QPushButton *save_, *reset_;
 
     QHash<int, Wave> waves_;
+    static constexpr int kMaxWaves = 400;   // e fölött a playlistben már nem szereplők hullámképe kikerül
+    void pruneWaves();
     // Hullámforma-beolvasó szálak; a befejezetteket a következő indítás előtt összegyűjtjük, így a
     // folyamatos adás alatt nem halmozódnak fel.
     struct Worker {

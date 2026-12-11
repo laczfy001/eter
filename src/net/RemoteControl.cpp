@@ -622,10 +622,17 @@ RemoteControl::Response RemoteControl::route(const Request &rq)
             Response r;
             r.html = true;
             r.type = "text/html; charset=utf-8";
+            // A stíluslap a színséma szerint változik: a címben a tartalom ujjlenyomata, hogy a böngésző ne a régit használja.
+            QByteArray cssTag;
+            if (styleFilter) {
+                QFile f(QStringLiteral(":/remote/app.css"));
+                if (f.open(QIODevice::ReadOnly))
+                    cssTag = "-" + QCryptographicHash::hash(styleFilter(f.readAll()), QCryptographicHash::Sha1).toHex().left(8);
+            }
             r.body = "<!doctype html>\n<html lang=\"hu\">\n<head>\n<meta charset=\"utf-8\">\n"
                      "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n"
                      "<meta name=\"referrer\" content=\"no-referrer\">\n<title>\xC3\x89ter t\xC3\xA1vvez\xC3\xA9rl\xC3\xA9s</title>\n"
-                     "<link rel=\"stylesheet\" href=\"/app.css?v=" ETER_VERSION "\">\n"
+                     "<link rel=\"stylesheet\" href=\"/app.css?v=" ETER_VERSION + cssTag + "\">\n"
                      "<script src=\"/eter-crypto.js?v=" ETER_VERSION "\" defer></script>\n"
                      "<script src=\"/app.js?v=" ETER_VERSION "\" defer></script>\n</head>\n<body>\n"
                      "<div id=\"app\"><p class=\"boot\">Bet\xC3\xB6lt\xC3\xA9s\xE2\x80\xA6</p></div>\n</body>\n</html>\n";
@@ -633,7 +640,11 @@ RemoteControl::Response RemoteControl::route(const Request &rq)
         }
         if (rq.path == QLatin1String("/app.js")) return file(":/remote/app.js", "text/javascript; charset=utf-8");
         if (rq.path == QLatin1String("/eter-crypto.js")) return file(":/remote/eter-crypto.js", "text/javascript; charset=utf-8");
-        if (rq.path == QLatin1String("/app.css")) return file(":/remote/app.css", "text/css; charset=utf-8");
+        if (rq.path == QLatin1String("/app.css")) {
+            Response r = file(":/remote/app.css", "text/css; charset=utf-8");
+            if (styleFilter && r.status != 404) r.body = styleFilter(r.body);
+            return r;
+        }
         if (rq.path == QLatin1String("/api/pair-status")) return apiPairStatus(rq);
         if (rq.path == QLatin1String("/api/state")) return apiState(rq);
     } else {

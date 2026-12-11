@@ -213,6 +213,7 @@ PlayerWidget::PlayerWidget(Engine *engine, Engine::Channel channel, QWidget *par
         emit outputChosen(output_->itemData(index).toString());
     });
 
+    applyPlayerSheet();
     refreshState();
 }
 
@@ -272,8 +273,35 @@ void PlayerWidget::startScan(const QString &path)
 
 void PlayerWidget::changeEvent(QEvent *e)
 {
-    if (e->type() == QEvent::StyleChange && wave_) wave_->setPlayedColor(theme::playerColor(index_));
+    if (e->type() == QEvent::StyleChange && wave_) {
+        wave_->setPlayedColor(theme::playerColor(index_));
+        applyPlayerSheet();
+        refreshIcons();
+    }
     QFrame::changeEvent(e);
+}
+
+// A vezérlőgombok ikonjai a mostani színsémával (sémaváltáskor újra; a világító lejátszás gombon a kiemelő színen olvasható).
+void PlayerWidget::refreshIcons()
+{
+    if (!playBtn_) return;
+    const bool lit = playBtn_->property("lit").toBool();
+    playBtn_->setIcon(theme::icon(theme::Icon::Play, lit ? theme::onColor(theme::amber) : theme::text, lit));
+    pauseBtn_->setIcon(theme::icon(theme::Icon::Pause, theme::text));
+    stopBtn_->setIcon(theme::icon(theme::Icon::Stop, theme::text));
+    ejectBtn_->setIcon(theme::icon(theme::Icon::Eject, theme::text));
+}
+
+// Adás közben a keret és a hátralévő idő a lejátszó saját színét kapja (nem a kiemelő színt).
+void PlayerWidget::applyPlayerSheet()
+{
+    const QColor pc = theme::playerColor(index_);
+    const QString sheet = QStringLiteral("QFrame#panel[onair=\"true\"] { border: 1px solid %1; } QLabel#bigTime[onair=\"true\"] { color: %2; } "
+                                         "QLabel#pill[state=\"onair\"] { border: 1px solid %1; background: %1; color: %3; }")
+                              .arg(pc.name(), theme::readable(pc, theme::panel, 3.0).name(), theme::onColor(pc).name());
+    if (styleSheet() == sheet) return;
+    theme::rawCss(this);
+    setStyleSheet(sheet);
 }
 
 bool PlayerWidget::loadFile(const QString &path, QString *err)
@@ -409,7 +437,7 @@ void PlayerWidget::refreshState()
         remain_->setProperty("onair", playing);
         repolish(remain_);
         playBtn_->setProperty("lit", playing);
-        playBtn_->setIcon(theme::icon(theme::Icon::Play, playing ? theme::bg : theme::text, playing));
+        refreshIcons();
         repolish(playBtn_);
         remainCaption_->setText(playing || state == "paused" ? TR("HÁTRA") : TR("HOSSZ"));
     }

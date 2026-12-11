@@ -233,6 +233,7 @@ void LibraryModel::computeDuplicates()
     // Csak a „Lehetséges duplikátum” szűrőhöz (és a számához) kell: a hangtár minden frissülésekor (a háttérelemzés
     // negyedóránként is jelez) egy nagy hangtáron érezhető lenne, ezért csak kérésre, és amíg a hangtár nem változik.
     dupDirty_ = false;
+    ++rev_;
     dupIds_.clear();
     DuplicateOptions o;
     o.byFile = true;
@@ -272,6 +273,37 @@ int LibraryModel::smartCount(const QString &key) const
     return n;
 }
 
+QHash<QString, int> LibraryModel::smartCounts() const
+{
+    // Egyetlen menet a hangtáron (a fa minden újratöltésekor ez kell; a smartCount kulcsonként végigmenne rajta),
+    // és csak akkor, ha a hangtár azóta változott. A feltételek ugyanazok, mint a smartMatch-ben.
+    if (countsRev_ == rev_) return counts_;
+    const qint64 now = QDateTime::currentSecsSinceEpoch();
+    int nointro = 0, introsuggest = 0, old90 = 0, never = 0, missing = 0, nobpmkey = 0, noartist = 0, shortM = 0, longM = 0,
+        dup = 0, recent7 = 0;
+    for (const Item &it : all_) {
+        if (it.enabled == disabledView_) continue;
+        const bool music = it.kind == QLatin1String("music");
+        if (music && it.introMs <= 0) ++nointro;
+        if (it.introMs <= 0 && it.autoIntroMs > 0) ++introsuggest;
+        if (music && it.lastPlayedAt > 0 && it.lastPlayedAt < now - 90 * 86400) ++old90;
+        if (it.lastPlayedAt <= 0) ++never;
+        if (missingKnown_ && missing_.contains(it.id)) ++missing;
+        if (music && (it.bpm <= 0 || it.musicKey == 0)) ++nobpmkey;
+        if (it.artist.trimmed().isEmpty()) ++noartist;
+        if (music && it.durationMs > 0 && it.durationMs < 90000) ++shortM;
+        if (music && it.durationMs > 420000) ++longM;
+        if (!dupDirty_ && dupIds_.contains(it.id)) ++dup;
+        if (it.addedAt >= now - 7 * 86400) ++recent7;
+    }
+    counts_ = {{QStringLiteral("nointro"), nointro}, {QStringLiteral("introsuggest"), introsuggest}, {QStringLiteral("old90"), old90},
+               {QStringLiteral("never"), never}, {QStringLiteral("missing"), missingKnown_ ? missing : -1},
+               {QStringLiteral("nobpmkey"), nobpmkey}, {QStringLiteral("noartist"), noartist}, {QStringLiteral("short"), shortM},
+               {QStringLiteral("long"), longM}, {QStringLiteral("dup"), dupDirty_ ? -1 : dup}, {QStringLiteral("recent7"), recent7}};
+    countsRev_ = rev_;
+    return counts_;
+}
+
 void LibraryModel::setSmart(const QString &key)
 {
     if (key == smart_) return;
@@ -286,6 +318,7 @@ void LibraryModel::setMissing(const QSet<int> &ids, bool known)
     beginResetModel();
     missing_ = ids;
     missingKnown_ = known;
+    ++rev_;
     apply();
     endResetModel();
 }
@@ -335,22 +368,15 @@ void LibraryPanel::showFilterMenu()
         menu->addSection(TR("Mentett"));
         for (const QJsonValue &v : saved) {
             const QJsonObject o = v.toObject();
-            menu->addAction(o.value("name").toString(), this, [this, o] {
-                const int cat = o.value("cat").toInt();
-                const int ci = category_->findData(cat);
-                category_->setCurrentIndex(ci >= 0 ? ci : 0);
-                model_->setSmart(o.value("smart").toString());
-                if (model_->smart() == QLatin1String("missing") && !model_->missingKnown()) checkMissing();
-                search_->setText(o.value("text").toString());
-                refilterNow();
-            });
+            menu->addAction(o.value("name").toString(), this, [this, o] { applySaved(o); });
         }
         QMenu *del = menu->addMenu(TR("Mentett szűrő törlése"));
         for (int i = 0; i < saved.size(); ++i)
-            del->addAction(saved[i].toObject().value("name").toString(), this, [i] {
+            del->addAction(saved[i].toObject().value("name").toString(), this, [this, i] {
                 QJsonArray arr = QJsonDocument::fromJson(QSettings().value("library/savedFilters").toByteArray()).array();
                 if (i < arr.size()) arr.removeAt(i);
                 QSettings().setValue("library/savedFilters", QJsonDocument(arr).toJson(QJsonDocument::Compact));
+                scheduleTreeReload();
             });
     }
     menu->addAction(TR("A mostani keresés mentése…"), this, &LibraryPanel::saveCurrentFilter);
@@ -377,7 +403,7 @@ void LibraryPanel::applySmart(const QString &key)
 void LibraryPanel::saveCurrentFilter()
 {
     QStringList parts;
-    if (category_->currentData().toInt()) parts << category_->currentText();
+    if (selCat_ || !selKind_.isEmpty()) parts << filterName();
     if (!model_->smart().isEmpty()) parts << LibraryModel::smartName(model_->smart());
     if (!search_->text().trimmed().isEmpty()) parts << QStringLiteral("„%1”").arg(search_->text().trimmed());
     if (parts.isEmpty()) {
@@ -392,10 +418,11 @@ void LibraryPanel::saveCurrentFilter()
     QJsonArray arr = QJsonDocument::fromJson(QSettings().value("library/savedFilters").toByteArray()).array();
     for (int i = arr.size() - 1; i >= 0; --i)
         if (arr[i].toObject().value("name").toString() == name) arr.removeAt(i);
-    arr.append(QJsonObject{{"name", name}, {"cat", category_->currentData().toInt()}, {"text", search_->text().trimmed()},
+    arr.append(QJsonObject{{"name", name}, {"cat", selCat_}, {"kind", selKind_}, {"text", search_->text().trimmed()},
                            {"smart", model_->smart()}});
     QSettings().setValue("library/savedFilters", QJsonDocument(arr).toJson(QJsonDocument::Compact));
-    emit message(TR("A keresés elmentve: %1 (Szűrő menü).").arg(name));
+    scheduleTreeReload();
+    emit message(TR("A keresés elmentve: %1 (a fa „Mentett keresések” ága és a Szűrő menü).").arg(name));
 }
 
 void LibraryPanel::checkMissing()

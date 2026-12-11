@@ -69,6 +69,7 @@ QColor c(const char *hex);
 QColor c(const QColor &factory);
 QString hex(const char *hex);               // c(hex).name()
 QString css(const QString &styleSheet);     // minden #rrggbb leképezve
+QString mapColors(const QString &text);     // csak a színek leképezése (betűméret nélkül; pl. a webes távvezérlő stíluslapja)
 // A widget stíluslapja már a séma színeivel készül (pl. a lejátszó vagy a kategória színéből): nem kell leképezni.
 void rawCss(class QWidget *w);
 
@@ -85,7 +86,12 @@ struct ColorRef {
 // Saját színek és méret (Beállítások → Megjelenés; gépenként, QSettings ui/…).
 QColor playerColor(int i);                  // az A, B, C lejátszó színe
 QColor defaultPlayerColor(int i);
-QColor onColor(const QColor &background);   // olvasható szövegszín ezen a háttéren
+QColor onColor(const QColor &background);   // olvasható szövegszín ezen a háttéren (sötét vagy fehér)
+QColor readable(const QColor &fg, const QColor &bg, double minContrast);   // fg világosabbra/sötétebbre tolva, ha kell
+bool autoContrast();                        // „Olvasható szöveg biztosítása” (alapból be)
+void setAutoContrast(bool on);
+QColor meterColor(int i);                   // szintjelzők: 0 alacsony, 1 közepes, 2 csúcs
+QColor effectiveRole(const QString &key);   // a ténylegesen használt szín (olvashatósági igazítás után)
 void loadColors();
 QString styleSheet();
 void reapply();                             // a megváltozott színek alkalmazása (a stíluslap újra)

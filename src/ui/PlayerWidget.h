@@ -105,9 +105,9 @@ private:
     void updateArtistInfo();
     void showBio();
     QComboBox *output_;
-    WaveformWidget *wave_;
+    WaveformWidget *wave_ = nullptr;
     MeterWidget *meter_;
-    QPushButton *playBtn_, *pauseBtn_, *stopBtn_, *cueBtn_, *fadeBtn_, *ejectBtn_;
+    QPushButton *playBtn_ = nullptr, *pauseBtn_ = nullptr, *stopBtn_ = nullptr, *cueBtn_ = nullptr, *fadeBtn_ = nullptr, *ejectBtn_ = nullptr;
 
     std::thread scanThread_;
     std::shared_ptr<std::atomic<bool>> scanCancel_;
@@ -116,6 +116,8 @@ private:
     qint64 leadIn_ = -1;
     eter::MixProfile profile_;
     int index_ = 0;
+    void applyPlayerSheet();
+    void refreshIcons();
     bool leaving_ = false, sounding_ = false;
     QLabel *caption_ = nullptr, *vtChip_ = nullptr;
     QString outputName_;

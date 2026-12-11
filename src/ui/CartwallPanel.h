@@ -54,6 +54,13 @@ public:
     // A rács falanként állítható (legfeljebb 8 × 8); a gombok olvasási sorrendben töltik ki a helyeket, a nagyobb
     // (2 × 1, 1 × 2, 2 × 2) gomb több helyet foglal, és a következőket tovább tolja. Ami nem fér el, rejtve marad.
     static constexpr int kMaxColumns = 8, kMaxRows = 8, kSlots = kMaxColumns * kMaxRows;
+    struct Place {
+        bool placed = false;
+        int row = 0, col = 0, w = 1, h = 1;
+    };
+    // A gombok helye egy fal rácsában (cartsBySlot: helyenként egy gomb, slot < 0 az üres); a többi nézet is ezt
+    // használja (például a műsorvezetői nézet gyorsgombjai), hogy a rácsból kilógó gomb ott se jelenjen meg.
+    static QVector<Place> placement(const QVector<Cart> &cartsBySlot, int cols, int rows);
 
     CartwallPanel(Database *db, eter::Engine *engine, QWidget *parent = nullptr);
     void setHeaderWidget(QWidget *w);          // a Playlist / Cartwall váltó helye
@@ -63,6 +70,7 @@ public:
 
     // A főablaknak és fejlesztői ellenőrzéshez
     int currentWall() const { return wallId_; }
+    bool hasCart(int slot) const { return slot >= 0 && slot < kSlots && carts_[slot].slot >= 0; }   // a gomb nem üres
     void selectWall(int wallId);
     int addWall(const QString &name, const QString &color);
     void setWallColor(int wallId, const QString &color);

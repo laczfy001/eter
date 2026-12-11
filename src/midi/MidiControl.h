@@ -1,7 +1,7 @@
 // MIDI-vezérlés (Beállítások → MIDI): a kiválasztott MIDI-eszköz (keverőpult, pl. RØDECaster Pro, vagy kontroller)
 // gombjai és faderei a program műveleteihez rendelhetők. Tanuló mód: a művelet kiválasztása után az első megmozdított
 // gomb vagy fader kerül hozzá. Gombbal: indítás, leállítás, következő, cartwall; faderrel: hangerő vagy fader-indítás
-// (a fader felhúzására indul, lehúzására megáll a lejátszó). A hozzárendelések és az eszköz gépenként tárolódnak.
+// (a fader felhúzására indul, lehúzására megáll a lejátszó; a mikrofon faderénél bekapcsol, illetve kikapcsol az ON AIR). A hozzárendelések és az eszköz gépenként tárolódnak.
 #pragma once
 
 #include "midi/MidiIn.h"

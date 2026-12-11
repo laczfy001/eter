@@ -1,5 +1,6 @@
 // Beállítások → Webhookok és Beállítások → Mikrofon (ON AIR).
 #include "ui/SettingsDialog.h"
+#include "ui/Shortcuts.h"
 
 #include "i18n.h"
 #include "net/Webhooks.h"
@@ -413,16 +414,24 @@ void SettingsDialog::addMicPage(QVBoxLayout *root)
     auto *button = new QCheckBox(TR("Mikrofon gomb az adásvezérlésben"));
     button->setChecked(s.value("mic/button", true).toBool());
     form->addRow(TR("Gomb"), button);
-    auto *key = new QKeySequenceEdit(QKeySequence(s.value("mic/key", QStringLiteral("F8")).toString()));
+    // A billentyű a Gyorsbillentyűk oldalon állítható (ott az ütközés-ellenőrzés); itt csak látszik.
+    auto *key = new QLabel;
     key->setObjectName("micKey");
-    key->setClearButtonEnabled(true);
-    key->setMaximumWidth(160);
+    auto showKey = [key] {
+        const QString k = Shortcuts::instance().key(QStringLiteral("mic"));
+        key->setText(k.isEmpty() ? TR("nincs") : Shortcuts::display(k));
+    };
+    showKey();
+    connect(&Shortcuts::instance(), &Shortcuts::changed, key, showKey);
+    auto *keyLink = new QPushButton(TR("Gyorsbillentyűk…"));
+    connect(keyLink, &QPushButton::clicked, this, [this] { showPage(TR("Gyorsbillentyűk")); });
     auto *ptt = new QComboBox;
     ptt->addItem(TR("kapcsoló (be/ki)"), false);
     ptt->addItem(TR("nyomva tartva szól (push-to-talk)"), true);
     ptt->setCurrentIndex(s.value("mic/ptt", false).toBool() ? 1 : 0);
     auto *keyRow = new QHBoxLayout;
     keyRow->addWidget(key);
+    keyRow->addWidget(keyLink);
     keyRow->addWidget(ptt);
     keyRow->addStretch(1);
     form->addRow(TR("Billentyű"), keyRow);
@@ -468,9 +477,6 @@ void SettingsDialog::addMicPage(QVBoxLayout *root)
     auto apply = [=] {
         QSettings st;
         st.setValue("mic/button", button->isChecked());
-        // Csak az első billentyű számít (a QKeySequenceEdit többet is felvehet).
-        const QKeySequence ks = key->keySequence();
-        st.setValue("mic/key", ks.isEmpty() ? QString() : QKeySequence(ks[0]).toString(QKeySequence::PortableText));
         st.setValue("mic/ptt", ptt->currentData().toBool());
         st.setValue("mic/duckDb", duck->value());
         st.setValue("mic/rampMs", ramp->value());
@@ -480,8 +486,6 @@ void SettingsDialog::addMicPage(QVBoxLayout *root)
         main_->reloadMicSettings();
     };
     connect(button, &QCheckBox::toggled, this, apply);
-    connect(key, &QKeySequenceEdit::editingFinished, this, apply);
-    connect(key, &QKeySequenceEdit::keySequenceChanged, this, apply);
     connect(ptt, &QComboBox::activated, this, apply);
     connect(duck, &QDoubleSpinBox::valueChanged, this, apply);
     connect(ramp, &QSpinBox::valueChanged, this, apply);

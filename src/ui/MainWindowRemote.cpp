@@ -85,6 +85,8 @@ void MainWindow::setupRemoteControl()
         return remoteExecute(d, cmd, args);
     };
     remoteCtl_->buildState = [this] { return remoteControlState(); };
+    // A webes felület a program színsémáját követi (a gyári sémánál változatlan).
+    remoteCtl_->styleFilter = [](const QByteArray &css) { return theme::mapColors(QString::fromUtf8(css)).toUtf8(); };
 
     // Állapotsor: hány eszköz, az utolsó távoli parancs, és a stúdió engedélye az élő parancsokhoz.
     remoteCtlStatus_ = new QLabel;
@@ -129,15 +131,15 @@ void MainWindow::addRemoteKillAction(QMenu *menu)
         remoteCtl_->disableAll();
         say(TR("Minden távoli vezérlés letiltva."), 8000);
     });
-    remoteKill_->setShortcut(QKeySequence(RemoteControl::loadConfig().killKey));
     remoteKill_->setShortcutContext(Qt::ApplicationShortcut);
+    bindShortcut(QStringLiteral("remote_kill"), remoteKill_);
     remoteKill_->setEnabled(RemoteControl::loadConfig().enabled);
 }
 
 void MainWindow::reconfigureRemoteControl()
 {
     remoteCtl_->configure();
-    if (remoteKill_) remoteKill_->setShortcut(QKeySequence(RemoteControl::loadConfig().killKey));
+    applyShortcuts();
 }
 
 // A böngészőnek feltöltött állapot: ami most szól, a playlist környéke, a cartwall gombjai.
@@ -177,12 +179,18 @@ QJsonObject MainWindow::remoteControlState()
         QJsonArray walls;
         for (const Cartwall &w : db_->cartwalls()) {
             QJsonArray cartSlots;
-            for (const Cart &c : db_->carts(w.id)) {
-                if (c.slot < 0) continue;
+            const QVector<Cart> carts = db_->carts(w.id);
+            // Csak a fal rácsában látható gombok (mint a cartwallon), a gomb (vagy a fal) színével.
+            QVector<Cart> bySlot(CartwallPanel::kSlots);
+            for (const Cart &c : carts)
+                if (c.slot >= 0 && c.slot < CartwallPanel::kSlots) bySlot[c.slot] = c;
+            const QVector<CartwallPanel::Place> place = CartwallPanel::placement(bySlot, w.cols, w.rows);
+            for (const Cart &c : carts) {
+                if (c.slot < 0 || c.slot >= CartwallPanel::kSlots || !place[c.slot].placed) continue;
                 QString label = c.label;
                 if (label.isEmpty() && c.itemId) label = db_->item(c.itemId).title;
                 if (label.isEmpty()) label = QFileInfo(c.path).completeBaseName();
-                cartSlots.append(QJsonObject{{"s", c.slot}, {"label", label.left(40)}});
+                cartSlots.append(QJsonObject{{"s", c.slot}, {"label", label.left(40)}, {"color", c.color.isEmpty() ? w.color : c.color}});
             }
             walls.append(QJsonObject{{"id", w.id}, {"name", w.name}, {"cartSlots", cartSlots}});
             if (walls.size() >= 12) break;

@@ -187,7 +187,10 @@ void WebSync::buildCatalog()
     QJsonArray items;
     catalogIds_.clear();
     for (const Item &it : db_->items()) {
-        if (cfg_.allMusic ? !isMusic(it.kind) : !cats.contains(it.categoryId)) continue;
+        if (cfg_.allMusic ? !isMusic(it.kind)
+                          : !cats.contains(it.categoryId)
+                                && std::none_of(it.extraCategories.begin(), it.extraCategories.end(), [&](int c) { return cats.contains(c); }))
+            continue;
         if (it.title.isEmpty() && it.artist.isEmpty()) continue;
         items.append(QJsonArray{it.id, it.title, it.artist});
         catalogIds_.insert(it.id);

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(eter VERSION 0.61.0 LANGUAGES C CXX)
+project(eter VERSION 0.76.0 LANGUAGES C CXX)
 if(WIN32)
     enable_language(RC)
 endif()
@@ -58,6 +58,11 @@ add_executable(eter
     src/ui/ListImportDialog.cpp
     src/core/ListImport.cpp
     src/ui/LibraryTools.cpp
+    src/ui/LibraryTree.cpp
+    src/ui/LoggerWeekGrid.cpp
+    src/ui/Shortcuts.cpp
+    src/ui/MainWindowShortcuts.cpp
+    src/ui/SettingsShortcuts.cpp
     src/ui/CommandPalette.cpp
     src/ui/SettingsTransfer.cpp
     src/net/RemoteControl.cpp
@@ -71,6 +76,9 @@ add_executable(eter
     src/ui/PlaylistTable.cpp
     src/ui/SchedulerPage.cpp
     src/ui/ArtistGroupsDialog.cpp
+    src/ui/FirstStartWizard.cpp
+    src/ui/PresenterView.cpp
+    src/ui/SettingsPresenter.cpp
     src/ui/MixEditorPage.cpp
     src/ui/PlaylistEditorPage.cpp
     src/ui/CartwallPanel.cpp

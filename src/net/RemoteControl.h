@@ -84,6 +84,7 @@ public:
     // A stúdió engedélye az élő parancsokhoz (állapotsor); induláskor mindig ki.
     bool live() const { return live_; }
     void setLive(bool on);
+    std::function<QByteArray(const QByteArray &)> styleFilter;   // az app.css a felület színsémájára (nincs: a gyári)
     void disableAll();                      // azonnali letiltás (gomb, billentyű)
 
     // Eszközök

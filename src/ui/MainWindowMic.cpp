@@ -1,5 +1,6 @@
 // A Mikrofon (ON AIR) gomb és a webhookok eseményei (Beállítások → Mikrofon, Beállítások → Webhookok).
 #include "ui/MainWindow.h"
+#include "ui/Shortcuts.h"
 
 #include "i18n.h"
 #include "net/Webhooks.h"
@@ -76,7 +77,7 @@ void MainWindow::reloadMicSettings()
 {
     QSettings s;
     micCfg_.button = s.value("mic/button", true).toBool();
-    micCfg_.key = s.value("mic/key", QStringLiteral("F8")).toString();
+    micCfg_.key = Shortcuts::instance().key(QStringLiteral("mic"));
     micCfg_.ptt = s.value("mic/ptt", false).toBool();
     micCfg_.duckDb = std::clamp(s.value("mic/duckDb", -12.0).toDouble(), -40.0, 0.0);
     micCfg_.rampMs = std::clamp(s.value("mic/rampMs", 400).toInt(), 0, 5000);
@@ -134,7 +135,7 @@ void MainWindow::setMic(bool on, const QString &reason)
 void MainWindow::updateMicView()
 {
     if (!micBtn_) return;
-    const QString key = micCfg_.ptt ? TR("%1 (nyomva)").arg(micCfg_.key) : micCfg_.key;
+    const QString key = micCfg_.ptt ? TR("%1 (nyomva)").arg(Shortcuts::display(micCfg_.key)) : Shortcuts::display(micCfg_.key);
     const QString elapsed = mmss(QDateTime::currentMSecsSinceEpoch() - micSince_);
     micBtn_->setVisible(micCfg_.button);
     micBtn_->setChecked(micOn_);
@@ -157,10 +158,7 @@ void MainWindow::updateMicView()
 bool MainWindow::micKeyMatches(const QKeyEvent *k) const
 {
     if (!micBtn_ || micCfg_.key.isEmpty()) return false;
-    const QKeySequence seq(micCfg_.key);
-    if (seq.isEmpty()) return false;
-    const QKeyCombination combo(k->modifiers() & ~Qt::KeypadModifier, Qt::Key(k->key()));
-    return seq[0].toCombined() == combo.toCombined();
+    return Shortcuts::matches(k, micCfg_.key);   // egyedülálló jobb oldali módosító is lehet
 }
 
 bool MainWindow::micKeyEvent(QKeyEvent *k, bool press)

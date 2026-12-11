@@ -3,6 +3,7 @@
 #pragma once
 #include <QDateTime>
 #include <QString>
+#include <array>
 #include <condition_variable>
 #include <deque>
 #include <memory>
@@ -16,7 +17,14 @@ public:
         bool enabled = false;
         QString folder;
         int kbps = 128;
-        int keepDays = 30;
+        int keepDays = 30;              // 0: örökre megőrzi (soha nem töröl)
+        bool weekly = false;            // csak a heti időrend óráiban rögzít
+        std::array<bool, 168> hours{};  // hétfő 0:00 = 0 … vasárnap 23:00 = 167
+        bool activeAt(const QDateTime &t) const;            // rögzít-e ebben az órában
+        QDateTime nextStart(const QDateTime &t) const;      // a következő rögzített óra kezdete (érvénytelen: nincs)
+        QDateTime slotEnd(const QDateTime &t) const;        // a mostani (rögzített) sáv vége
+        static std::array<bool, 168> parseHours(const QString &s);
+        static QString hoursString(const std::array<bool, 168> &h);
     };
     ProgramLogger();
     ~ProgramLogger();
@@ -24,6 +32,7 @@ public:
     const Config &config() const { return cfg_; }
     void feed(const float *stereo, int frames);        // 48 kHz sztereó, a felület szálán
     bool running() const;
+    bool activeNow() const;                            // engedélyezve és (heti időrendnél) rögzítési órában
     QString currentFile() const;
     QString lastError() const;
     qint64 writtenBytes() const;

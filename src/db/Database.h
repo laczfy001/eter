@@ -49,7 +49,9 @@ struct ClockTrans {
 
 struct Item {
     int id = 0;
-    int categoryId = 0;
+    int categoryId = 0;             // a fő kategória (ez látszik a hangtárban, ez szól a mix sablonnál)
+    QVector<int> extraCategories;   // további kategóriák (25. séma): az ütemező és a szűrők ezekben is megtalálják
+    bool inCategory(int c) const { return c && (categoryId == c || extraCategories.contains(c)); }
     QString categoryName, kind, color;
     QString title, artist, path;
     qint64 durationMs = 0;
@@ -241,7 +243,7 @@ public:
     explicit Database(QObject *parent = nullptr);
     ~Database() override;
 
-    static constexpr int kSchemaVersion = 24;   // a legújabb séma (PRAGMA user_version)
+    static constexpr int kSchemaVersion = 25;   // a legújabb séma (PRAGMA user_version)
     bool open(const QString &path, QString *err = nullptr);
     QString path() const { return path_; }
 
@@ -264,9 +266,17 @@ public:
     // kapcsolatnál, a data_version a más kapcsolatok változásainál nő): nagy hangtárnál az indulás és az oldalak így
     // nem olvassák be többször ugyanazt.
     QVector<Item> items();
+    // A gyorsítótár elengedése: a hangtár saját példánya így helyben módosítható, másolat nélkül (különben egy
+    // nagy hangtár kétszer lenne a memóriában). A következő items() újra beolvas.
+    void dropItemsCache();
     Item item(int id);
     int itemCount();
     void setItemsCategory(const QVector<int> &ids, int categoryId);
+    // További kategóriák (egy fájl több kategóriában): hozzáadás / elvétel; a fő kategóriát nem érinti.
+    void addItemsToCategory(const QVector<int> &ids, int categoryId);
+    void removeItemsFromCategory(const QVector<int> &ids, int categoryId);
+    void setItemExtraCategories(int id, const QVector<int> &categoryIds);
+    QHash<int, int> extraCategoryCounts();          // kategória → hány elem van benne további kategóriaként
     // Az elem szerkesztőjéhez: album és év (ezek nincsenek az Item-ben), az adatok és a jelölőpontok mentése.
     void itemExtra(int id, QString *album, int *year);
     void updateItemDetails(int id, int categoryId, const QString &title, const QString &artist, const QString &album, int year);

@@ -1,6 +1,7 @@
 // Beállítások → Távoli vezérlés (böngésző): be- és kikapcsolás, a beépített szerver (port, hálózatok), a párosított eszközök és jogaik,
 // az új eszköz párosítása, a védelmi beállítások és a távoli parancsok naplója (docs/remote-control.md).
 #include "ui/SettingsDialog.h"
+#include "ui/Shortcuts.h"
 
 #include "i18n.h"
 #include "net/RemoteControl.h"
@@ -259,8 +260,23 @@ void SettingsDialog::addRemoteControlPage(QVBoxLayout *root)
     hostNames->setPlaceholderText(TR("nem kötelező; például studio-pc.radio.lan"));
     grid->addWidget(hostNames, 2, 1);
     grid->addWidget(new QLabel(TR("Letiltás billentyűje")), 3, 0);
-    auto *killKey = new QKeySequenceEdit(QKeySequence(cfg.killKey));
-    grid->addWidget(killKey, 3, 1);
+    {
+        // A billentyű a Gyorsbillentyűk oldalon állítható; itt csak látszik.
+        auto *killRow = new QHBoxLayout;
+        auto *killKey = new QLabel;
+        auto showKey = [killKey] {
+            const QString k = Shortcuts::instance().key(QStringLiteral("remote_kill"));
+            killKey->setText(k.isEmpty() ? TR("nincs") : Shortcuts::display(k));
+        };
+        showKey();
+        connect(&Shortcuts::instance(), &Shortcuts::changed, killKey, showKey);
+        auto *killLink = new QPushButton(TR("Gyorsbillentyűk…"));
+        connect(killLink, &QPushButton::clicked, this, [this] { showPage(TR("Gyorsbillentyűk")); });
+        killRow->addWidget(killKey);
+        killRow->addWidget(killLink);
+        killRow->addStretch(1);
+        grid->addLayout(killRow, 3, 1);
+    }
     grid->setColumnStretch(1, 1);
     root->addLayout(grid);
     root->addWidget(small(TR("Windowson a tűzfal az első bekapcsoláskor megkérdezi, fogadhat-e kapcsolatot az Éter: csak a magán "
@@ -380,7 +396,7 @@ void SettingsDialog::addRemoteControlPage(QVBoxLayout *root)
         const int r = table->currentRow();
         return r >= 0 && table->item(r, 3) ? table->item(r, 3)->text() : QString();
     };
-    connect(apply, &QPushButton::clicked, this, [this, on, port, listen, networks, hostNames, killKey, window, perMin] {
+    connect(apply, &QPushButton::clicked, this, [this, on, port, listen, networks, hostNames, window, perMin] {
         RemoteControl::Config c = RemoteControl::loadConfig();
         QStringList nets;
         for (const QString &line : networks->toPlainText().split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
@@ -409,7 +425,6 @@ void SettingsDialog::addRemoteControlPage(QVBoxLayout *root)
             if (!h.trimmed().isEmpty()) c.hostNames << h.trimmed();
         c.windowSec = window->value();
         c.perMinute = perMin->value();
-        if (!killKey->keySequence().isEmpty()) c.killKey = QKeySequence(killKey->keySequence()[0]).toString();
         RemoteControl::saveConfig(c);
         main_->reconfigureRemoteControl();
     });

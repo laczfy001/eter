@@ -10,6 +10,8 @@
 #include <QApplication>
 #include <QCloseEvent>
 #include <QComboBox>
+#include <QMenu>
+#include <QToolButton>
 #include <QCompleter>
 #include <QDoubleSpinBox>
 #include <QFormLayout>
@@ -293,7 +295,7 @@ void MarkerWave::paintEvent(QPaintEvent *)
         p.setPen(Qt::NoPen);
         p.setBrush(c);
         p.drawRoundedRect(box, 2, 2);
-        p.setPen(theme::c("#101215"));
+        p.setPen(theme::onColor(c));
         p.drawText(box, Qt::AlignCenter, text);
     }
 
@@ -521,6 +523,27 @@ ItemEditorDialog::ItemEditorDialog(Database *db, eter::Engine *engine, int itemI
     yearRow->addSpacing(10);
     yearRow->addWidget(new QLabel(TR("Kategória")));
     yearRow->addWidget(category_, 1);
+    {
+        // További kategóriák: az elem ezekben is megjelenik (ütemező, szűrők), a fő kategória a fenti.
+        extraCats_ = new QToolButton;
+        extraCats_->setObjectName("extraCategories");
+        extraCats_->setPopupMode(QToolButton::InstantPopup);
+        extraCats_->setToolTip(TR("További kategóriák: az elem ezekben is szerepel (ütemező, hangtár-szűrő, webes kérések)"));
+        auto *menu = new QMenu(extraCats_);
+        for (const Category &c : db_->itemCategories()) {
+            QAction *a = menu->addAction(swatchIcon(QColor(c.color)), c.name);
+            a->setCheckable(true);
+            a->setData(c.id);
+            a->setChecked(item_.extraCategories.contains(c.id));
+            connect(a, &QAction::toggled, this, [this] {
+                updateExtraCatsText();
+                markDirty();
+            });
+        }
+        extraCats_->setMenu(menu);
+        yearRow->addWidget(extraCats_);
+        updateExtraCatsText();
+    }
     genre_ = new QLineEdit(item_.genre);
     genre_->setMaxLength(80);
     genre_->setPlaceholderText(TR("pl. Pop, Rock, Dance"));
@@ -948,6 +971,14 @@ void ItemEditorDialog::updateInfo()
                                      : QStringLiteral("  –  / %1").arg(clock(durMs_)));
 }
 
+void ItemEditorDialog::updateExtraCatsText()
+{
+    if (!extraCats_) return;
+    int n = 0;
+    for (QAction *a : extraCats_->menu()->actions()) n += a->isChecked() ? 1 : 0;
+    extraCats_->setText(n ? TR("+%1 kategória").arg(n) : TR("+ kategória"));
+}
+
 void ItemEditorDialog::markDirty()
 {
     dirty_ = true;
@@ -1161,6 +1192,15 @@ bool ItemEditorDialog::save()
         return false;
     }
     db_->updateItemDetails(item_.id, category_->currentData().toInt(), title, artist_->text(), album_->text(), year_->value());
+    if (extraCats_) {
+        QVector<int> extra;
+        for (QAction *a : extraCats_->menu()->actions())
+            if (a->isChecked() && a->data().toInt() != category_->currentData().toInt()) extra << a->data().toInt();
+        std::sort(extra.begin(), extra.end());
+        QVector<int> before = item_.extraCategories;
+        std::sort(before.begin(), before.end());
+        if (extra != before) db_->setItemExtraCategories(item_.id, extra);
+    }
     if (genre_->text().simplified() != item_.genre) db_->setItemGenre({item_.id}, genre_->text());
     db_->setItemMarkers(item_.id, cue, intro, outro);
     const QString envText = env::toString(wave_->envelope());

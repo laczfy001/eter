@@ -1610,6 +1610,8 @@ void MixEditorPage::loadCurrent()
 void MixEditorPage::requestWave(const Item &item)
 {
     if (!item.id || waves_.contains(item.id)) return;
+    // A tár ne nőjön a végtelenségig (hetekig futó adás): a már nem a playlistben lévő elemek hullámképe kikerül.
+    if (waves_.size() >= kMaxWaves) pruneWaves();
     waves_.insert(item.id, Wave());
     const int id = item.id;
     const std::string path = item.path.toStdString();
@@ -1624,7 +1626,14 @@ void MixEditorPage::requestWave(const Item &item)
         struct Finish { std::shared_ptr<std::atomic<bool>> f; ~Finish() { f->store(true); } } finish{done};
         std::vector<float> peaks;
         int64_t total = 0;
-        if (!eter::scanPeaks(path, bins, peaks, total, *cancel) || cancel->load()) return;
+        if (!eter::scanPeaks(path, bins, peaks, total, *cancel) || cancel->load()) {
+            // Sikertelen beolvasás (például épp nem elérhető hálózati meghajtó): a bejegyzés kikerül, így később újra próbálja.
+            if (!cancel->load())
+                QMetaObject::invokeMethod(this, [this, id] {
+                    if (auto it = waves_.find(id); it != waves_.end() && !it->ready) waves_.erase(it);
+                }, Qt::QueuedConnection);
+            return;
+        }
         Wave w;
         w.peaks = QVector<float>(peaks.begin(), peaks.end());
         w.durMs = total * 1000 / eter::kRate;
@@ -1639,13 +1648,31 @@ void MixEditorPage::requestWave(const Item &item)
     threads_.push_back(std::move(worker));
 }
 
+void MixEditorPage::pruneWaves()
+{
+    // Megmarad: ami a playlistben van (a párok elemei, voice trackjei, ráfektetett elemei) és ami még töltődik.
+    QSet<int> keep;
+    for (const MixPair &pr : std::as_const(pairs_)) {
+        keep.insert(pr.from.id);
+        keep.insert(pr.to.id);
+    }
+    for (int j = 0; j < timeline_->transitions(); ++j) {
+        keep.insert(timeline_->params(j).vtItemId);
+        keep.insert(timeline_->params(j).ovlItemId);
+    }
+    for (auto it = waves_.begin(); it != waves_.end();) {
+        if (it->ready && !keep.contains(it.key())) it = waves_.erase(it);
+        else ++it;
+    }
+}
+
 void MixEditorPage::waveReady(int itemId)
 {
+    const Wave w = waves_.value(itemId);   // másolat: a jelzés nyomán a tár ritkulhat (pruneWaves)
     emit waveLoaded(itemId);
     updateAutoBanner();
     const int i = currentIndex();
     if (i < 0) return;
-    const Wave &w = waves_[itemId];
     bool changed = false;
     for (int k = 0; k <= shown(); ++k) {
         const Item &it = k == 0 ? pairs_[i].from : pairs_[i + k - 1].to;
@@ -2671,6 +2698,22 @@ void MixEditorPage::quickPreviewToggle(int fromEntry, int toEntry)
     }
     if (currentIndex() != i) selectPair(i);
     startPreview(false);
+}
+
+void MixEditorPage::quickPreviewFrom(int fromEntry, int toEntry, qint64 outMs)
+{
+    if (recordMode_) return;
+    const int i = pairIndex(pairs_, fromEntry, toEntry);
+    if (i < 0) return;
+    if (currentIndex() != i) flushAutoSave();
+    if (anyDirty() && currentIndex() != i) {
+        emit message(TR("A Mix editorban mentetlen módosítás van; előbb mentsd vagy állítsd vissza."));
+        return;
+    }
+    if (phase_ != 0) stopPreview();
+    if (currentIndex() != i) selectPair(i);
+    // A kimenő elem ideje → az idővonal ideje (mint a previewOutMs fordítva).
+    startPreview(false, outMs - timeline_->cue(0) + timeline_->clipStart(0));
 }
 
 QVector<float> MixEditorPage::quickWave(const Item &item, qint64 *durMs)

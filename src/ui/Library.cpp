@@ -3,6 +3,8 @@
 #include "ui/TransOutEdit.h"
 #include "Widgets.h"
 #include "Library.h"
+#include "LibraryTree.h"
+#include <QSplitter>
 #include "ListImportDialog.h"
 #include "core/SmartMixConfig.h"
 #include "net/ArtistInfo.h"
@@ -193,6 +195,9 @@ void LibraryModel::reload()
 {
     beginResetModel();
     all_ = db_->items();
+    ++rev_;
+    catNames_.clear();
+    for (const Category &c : db_->categories()) catNames_.insert(c.id, c.name);
     for (QVector<QCollatorSortKey> &k : keys_) k.clear();
     dupDirty_ = true;
     apply();
@@ -205,13 +210,17 @@ void LibraryModel::refreshItem(int itemId)
         if (all_.at(i).id != itemId) continue;
         const Item fresh = db_->item(itemId);
         if (!fresh.id) return;
+        db_->dropItemsCache();   // a közös példány helyben módosul (az adatbázis gyorsítótára amúgy is elavult)
+        const bool moves = sortKeyChanged(all_.at(i), fresh);
         all_[i] = fresh;
+        ++rev_;
         for (int f = 0; f < 4; ++f)
             if (keys_[f].size() == all_.size()) {
                 const QString &t = f == 0 ? fresh.title : f == 1 ? fresh.artist : f == 2 ? fresh.categoryName : fresh.genre;
                 keys_[f][i] = collator_.sortKey(t);
             }
-        ensureSorted();
+        if (moves) resortRows();   // a rendezés szerinti érték változott: a sor a helyére kerül
+        else ensureSorted();
         const int row = int(rows_.indexOf(i));
         if (row >= 0) emit dataChanged(index(row, 0), index(row, columnCount() - 1));
         return;
@@ -222,9 +231,12 @@ void LibraryModel::markPlayed(int itemId, qint64 at)
 {
     for (int i = 0; i < all_.size(); ++i) {
         if (all_.at(i).id != itemId) continue;
+        db_->dropItemsCache();   // a közös példány helyben módosul (az adatbázis gyorsítótára amúgy is elavult)
         all_[i].lastPlayedAt = at;
+        ++rev_;
         ++all_[i].playCount;
-        ensureSorted();
+        if (sortUsesPlayInfo()) resortRows();
+        else ensureSorted();
         const int row = int(rows_.indexOf(i));
         if (row >= 0) emit dataChanged(index(row, 0), index(row, columnCount() - 1));
         return;
@@ -241,6 +253,7 @@ void LibraryModel::setDisabledView(bool on)
     if (disabledView_ == on) return;
     beginResetModel();
     disabledView_ = on;
+    ++rev_;
     apply();
     endResetModel();
     emit headerDataChanged(Qt::Horizontal, 4, 4);
@@ -248,8 +261,13 @@ void LibraryModel::setDisabledView(bool on)
 
 void LibraryModel::setFilter(int categoryId, const QString &text)
 {
+    setFilter(categoryId ? QSet<int>{categoryId} : QSet<int>{}, text);
+}
+
+void LibraryModel::setFilter(const QSet<int> &categoryIds, const QString &text)
+{
     beginResetModel();
-    categoryId_ = categoryId;
+    categoryIds_ = categoryIds;
     text_ = text.trimmed();
     apply();
     endResetModel();
@@ -262,7 +280,9 @@ void LibraryModel::apply()
     for (int i = 0; i < all_.size(); ++i) {
         const Item &it = all_.at(i);
         if (it.enabled == disabledView_) continue;     // a kikapcsolt elemek külön nézetben
-        if (categoryId_ && it.categoryId != categoryId_) continue;
+        if (!categoryIds_.isEmpty() && !categoryIds_.contains(it.categoryId)
+            && std::none_of(it.extraCategories.begin(), it.extraCategories.end(), [this](int c) { return categoryIds_.contains(c); }))
+            continue;
         if (!smart_.isEmpty() && !smartMatch(smart_, it)) continue;
         bool match = true;
         for (const QString &w : words) {
@@ -288,6 +308,56 @@ const QVector<QCollatorSortKey> &LibraryModel::keysFor(int field) const
         }
     }
     return k;
+}
+
+bool LibraryModel::sortKeyChanged(const Item &a, const Item &b) const
+{
+    if (a.title != b.title || a.artist != b.artist) return true;   // minden rendezésnél másodlagos kulcs
+    switch (sortColumn_) {
+    case 0: return a.title != b.title || a.artist != b.artist;
+    case 1: return a.artist != b.artist || a.title != b.title;
+    case 2: return a.categoryName != b.categoryName || a.artist != b.artist || a.title != b.title;
+    case 3: return a.durationMs != b.durationMs;
+    case 5: return a.energy != b.energy;
+    case 6: return a.bpm != b.bpm;
+    case 7: return a.musicKey != b.musicKey;
+    case 8: return a.vocal != b.vocal;
+    case 9: return a.introMs != b.introMs || a.autoIntroMs != b.autoIntroMs;
+    case 10: return a.genre != b.genre;
+    default: return a.lastPlayedAt != b.lastPlayedAt || a.disabledAt != b.disabledAt;
+    }
+}
+
+bool LibraryModel::sortUsesPlayInfo() const
+{
+    // A rendezés „alapértelmezett” ága (lásd ensureSorted): az Utoljára szólt (kikapcsolt nézetben a kikapcsolás ideje).
+    static const int named[] = {0, 1, 2, 3, 5, 6, 7, 8, 9, 10};
+    return std::find(std::begin(named), std::end(named), sortColumn_) == std::end(named) && !disabledView_;
+}
+
+void LibraryModel::resortRows()
+{
+    ensureSorted();
+    emit layoutAboutToBeChanged({}, QAbstractItemModel::VerticalSortHint);
+    const QModelIndexList before = persistentIndexList();
+    QVector<int> itemOf;
+    itemOf.reserve(before.size());
+    for (const QModelIndex &ix : before) itemOf << (ix.row() >= 0 && ix.row() < rows_.size() ? rows_[ix.row()] : -1);
+    sortDirty_ = true;
+    ensureSorted();
+    QModelIndexList after;
+    after.reserve(before.size());
+    if (!before.isEmpty()) {
+        QHash<int, int> rowOf;
+        rowOf.reserve(rows_.size());
+        for (int r = 0; r < rows_.size(); ++r) rowOf.insert(rows_[r], r);
+        for (int k = 0; k < before.size(); ++k) {
+            const int r = rowOf.value(itemOf[k], -1);
+            after << (r >= 0 ? index(r, before[k].column()) : QModelIndex());
+        }
+    }
+    changePersistentIndexList(before, after);
+    emit layoutChanged({}, QAbstractItemModel::VerticalSortHint);
 }
 
 void LibraryModel::ensureSorted() const
@@ -357,7 +427,8 @@ QVariant LibraryModel::data(const QModelIndex &index, int role) const
         switch (c) {
         case 0: return it->title;
         case 1: return it->artist;
-        case 2: return it->categoryName;
+        case 2: return it->extraCategories.isEmpty() ? it->categoryName
+                                                     : QStringLiteral("%1 +%2").arg(it->categoryName).arg(it->extraCategories.size());
         case 3: return formatMs(it->durationMs);
         case 5: return it->energy > 0 ? QString(it->energy, QChar(0x25CF)) + QString(5 - it->energy, QChar(0x25CB)) : QString();
         case 6: return it->bpm > 0 ? QString::number(it->bpm, 'f', 0) : QString();
@@ -408,6 +479,11 @@ QVariant LibraryModel::data(const QModelIndex &index, int role) const
     if (role == Qt::DecorationRole && c == 7 && mkey::valid(it->musicKey))   // a Camelot-kerék színe
         return swatch(QColor::fromHsv((mkey::camelotNumber(it->musicKey) - 1) * 30, mkey::isMinor(it->musicKey) ? 150 : 210, 235));
     if (role == Qt::ToolTipRole && c == 7 && mkey::valid(it->musicKey)) return mkey::both(it->musicKey);
+    if (role == Qt::ToolTipRole && c == 2 && !it->extraCategories.isEmpty()) {
+        QStringList names;
+        for (int id : it->extraCategories) names << catNames_.value(id, QString::number(id));
+        return TR("Fő kategória: %1\nTovábbi kategóriák: %2").arg(it->categoryName, names.join(QStringLiteral(", ")));
+    }
     if (role == Qt::ForegroundRole && c == 8) return vocal::color(it->vocal);
     // Ma adásba ment: piros háttér (éjfélkor magától lekerül).
     if (role == Qt::BackgroundRole && it->lastPlayedAt > 0
@@ -469,10 +545,8 @@ LibraryPanel::LibraryPanel(Database *db, QWidget *parent) : QFrame(parent), db_(
     viewMode_->setFocusPolicy(Qt::NoFocus);
     viewMode_->setToolTip(TR("Váltás a hangtár, az adásba ment elemek, a cartwall és a kikapcsolt elemek között"));
     auto *title = viewMode_;
-    category_ = new QComboBox;
-    category_->setMinimumWidth(150);
-    category_->setAccessibleName(TR("Kategória szűrő"));
     search_ = new QLineEdit;
+    search_->setObjectName("librarySearch");
     search_->setPlaceholderText(TR("Keresés cím, előadó szerint…"));
     search_->setClearButtonEnabled(true);
     search_->setMinimumWidth(140);
@@ -488,9 +562,15 @@ LibraryPanel::LibraryPanel(Database *db, QWidget *parent) : QFrame(parent), db_(
     importBtn->setMenu(menu);
     auto *catBtn = catBtn_ = new QPushButton(TR("Kategóriák…"));
     catBtn->setFocusPolicy(Qt::NoFocus);
+    auto *right = new QWidget;   // a fa melletti rész: a táblázat (vagy az adásnapló)
+    auto *rightLay = new QVBoxLayout(right);
+    rightLay->setContentsMargins(0, 0, 0, 0);
+    rightLay->setSpacing(0);
+    QWidget *split = buildTree(right);
+    h->addWidget(treeBtn_);
     h->addWidget(title);
     h->addSpacing(6);
-    h->addWidget(category_);
+    h->addWidget(crumbBtn_);
     h->addWidget(search_, 1);
     h->addWidget(makeFilterButton());
     infoBtn_ = new QPushButton(TR("Infó"));
@@ -560,9 +640,10 @@ LibraryPanel::LibraryPanel(Database *db, QWidget *parent) : QFrame(parent), db_(
     disabledHint_->setWordWrap(true);
     disabledHint_->setContentsMargins(8, 4, 8, 4);
     disabledHint_->hide();
-    layout_->addWidget(disabledHint_);
-    layout_->addWidget(view_, 1);
-    layout_->addWidget(empty_, 1);
+    rightLay->addWidget(disabledHint_);
+    rightLay->addWidget(view_, 1);
+    rightLay->addWidget(empty_, 1);
+    layout_->addWidget(split, 1);
 
     // Lejátszott elemek: az adásnapló, a legutóbb játszott felül.
     log_ = new QTableWidget(0, 5);
@@ -588,7 +669,7 @@ LibraryPanel::LibraryPanel(Database *db, QWidget *parent) : QFrame(parent), db_(
         makeColumnsResizable(log_, QStringLiteral("playLog"));
     }
     log_->hide();
-    layout_->addWidget(log_, 1);
+    rightLay->addWidget(log_, 1);
     connect(log_, &QTableWidget::cellDoubleClicked, this, [this](int row, int) {
         if (row >= 0 && row < log_->rowCount())
             if (const int id = log_->item(row, 0)->data(Qt::UserRole).toInt(); id > 0 && db_->item(id).id) emit addToPlaylist({id});
@@ -611,13 +692,13 @@ LibraryPanel::LibraryPanel(Database *db, QWidget *parent) : QFrame(parent), db_(
     });
 
     auto refilter = [this] { refilterNow(); };
-    connect(category_, &QComboBox::activated, this, refilter);
     connect(search_, &QLineEdit::textChanged, this, refilter);
     connect(search_, &QLineEdit::textChanged, this, [this] { if (logMode()) reloadLog(); });
     connect(db_, &Database::itemsChanged, this, [this, refilter] {
         model_->reload();
         refilter();
         if (logMode()) reloadLog();
+        scheduleTreeReload();
     });
     connect(db_, &Database::itemAnalyzed, this, [this](int itemId) { model_->refreshItem(itemId); });
     connect(db_, &Database::itemPlayed, this, [this](int itemId, qint64 at) {
@@ -640,13 +721,16 @@ LibraryPanel::LibraryPanel(Database *db, QWidget *parent) : QFrame(parent), db_(
 
     reloadCategories();
     refilter();
+    reloadTree();
+    updateTreeVisibility();
 }
 
 void LibraryPanel::refilterNow()
 {
     {
-        model_->setFilter(category_->currentData().toInt(), search_->text());
+        model_->setFilter(filterCategories(), search_->text());
         updateFilterBar();
+        selectTreeNode();
         const bool none = model_->totalCount() == 0;
         view_->setVisible(!none);
         empty_->setVisible(none);
@@ -665,12 +749,11 @@ void LibraryPanel::setFooter(QWidget *footer) { layout_->addWidget(footer); }
 
 void LibraryPanel::reloadCategories()
 {
-    const int current = category_->currentData().toInt();
-    category_->clear();
-    category_->addItem(TR("Minden kategória"), 0);
-    for (const Category &c : db_->itemCategories())
-        category_->addItem(swatch(QColor(c.color)), QStringLiteral("%1 (%2)").arg(c.name).arg(c.itemCount), c.id);
-    category_->setCurrentIndex(std::max(0, category_->findData(current)));
+    cats_ = db_->itemCategories();
+    if (selCat_ && std::none_of(cats_.begin(), cats_.end(), [this](const Category &c) { return c.id == selCat_; })) selCat_ = 0;
+    if (!selKind_.isEmpty() && std::none_of(cats_.begin(), cats_.end(), [this](const Category &c) { return c.kind == selKind_; }))
+        selKind_.clear();
+    scheduleTreeReload();
 }
 
 QVector<int> LibraryPanel::selectedItemIds() const
@@ -698,10 +781,12 @@ void LibraryPanel::selectItems(const QVector<int> &ids)
     if (rows.size() < ids.size()) {
         // Valamelyik kiesik a szűrőből: a szűrő törlése (minden kategória, üres keresés).
         search_->clear();
-        category_->setCurrentIndex(0);
+        selCat_ = 0;
+        selKind_.clear();
         model_->setSmart(QString());
-        model_->setFilter(category_->currentData().toInt(), QString());
+        model_->setFilter(filterCategories(), QString());
         updateFilterBar();
+        selectTreeNode();
         rows = findRows();
     }
     view_->clearSelection();
@@ -740,6 +825,12 @@ bool LibraryPanel::eventFilter(QObject *obj, QEvent *ev)
             if (!remote_) deleteSelected();
             return true;
         }
+    }
+    if (obj == treePopup_ && ev->type() == QEvent::Hide && tree_->parentWidget() == treePopup_) {
+        // A lenyíló fa bezárult: a fa visszakerül a helyére.
+        split_->insertWidget(0, tree_);
+        if (splitSizes_.size() == 2 && splitSizes_[0] > 0) split_->setSizes(splitSizes_);
+        updateTreeVisibility();
     }
     if (obj == this) {
         if (ev->type() == QEvent::DragEnter) {
@@ -786,6 +877,39 @@ void LibraryPanel::contextMenu(const QPoint &pos)
             db_->setItemsCategory(ids, c.id);
             emit message(TR("%1 elem áthelyezve ide: %2").arg(ids.size()).arg(c.name));
         });
+    }
+    // Egy elem több kategóriában: a fő kategória marad, az elem a többiben is megjelenik (ütemező, szűrő, webes kérések).
+    QVector<Item> sel;
+    for (int id : ids) sel << db_->item(id);
+    QMenu *copy = menu.addMenu(TR("Másolás másik kategóriába is"));
+    copy->setToolTipsVisible(true);
+    QSet<int> extraUsed;
+    for (const Item &it : sel)
+        for (int c : it.extraCategories) extraUsed.insert(c);
+    for (const Category &c : db_->itemCategories()) {
+        int inIt = 0, main = 0;
+        for (const Item &it : sel) {
+            if (it.categoryId == c.id) ++main;
+            else if (it.extraCategories.contains(c.id)) ++inIt;
+        }
+        QAction *a = copy->addAction(swatch(QColor(c.color)), c.name, this, [this, ids, c] {
+            db_->addItemsToCategory(ids, c.id);
+            emit message(TR("%1 elem ebben a kategóriában is: %2").arg(ids.size()).arg(c.name));
+        });
+        if (main == sel.size()) a->setEnabled(false);              // ez a fő kategóriájuk
+        a->setCheckable(inIt + main == sel.size() && main < sel.size());
+        a->setChecked(inIt + main == sel.size() && main < sel.size());
+        if (main == sel.size()) a->setToolTip(TR("Ez a fő kategóriája"));
+    }
+    if (!extraUsed.isEmpty()) {
+        QMenu *remove = menu.addMenu(TR("Kivétel a további kategóriából"));
+        for (const Category &c : db_->itemCategories()) {
+            if (!extraUsed.contains(c.id)) continue;
+            remove->addAction(swatch(QColor(c.color)), c.name, this, [this, ids, c] {
+                db_->removeItemsFromCategory(ids, c.id);
+                emit message(TR("%1 elem kivéve innen: %2 (a fájl és a fő kategória marad)").arg(ids.size()).arg(c.name));
+            });
+        }
     }
     // Az ütemező szabályaihoz: energia, napszak, tempó (több elemre egyszerre is).
     QMenu *energy = menu.addMenu(TR("Energia"));
@@ -1834,15 +1958,17 @@ void LibraryPanel::setDisabledView(bool on)
     if (on && logMode_) {
         logMode_ = false;
         log_->hide();
-        category_->show();
+        updateTreeVisibility();
     }
     model_->setDisabledView(on);
     disabledHint_->setVisible(on);
     if (on && viewMode_->currentIndex() != 3) viewMode_->setCurrentIndex(3);
+    if (!on && viewMode_->currentIndex() == 3) viewMode_->setCurrentIndex(0);
     if (importBtn_) importBtn_->setVisible(!on && !remote_);
     if (catBtn_) catBtn_->setVisible(!on && !remote_);
     search_->setPlaceholderText(on ? TR("Keresés a kikapcsolt elemek között…") : TR("Keresés cím, előadó szerint…"));
     refilterNow();
+    updateTreeVisibility();
 }
 
 void LibraryPanel::setItemsEnabled(const QVector<int> &ids, bool on)
@@ -1861,11 +1987,11 @@ void LibraryPanel::setLogMode(bool on)
     }
     logMode_ = on;
     if (viewMode_->currentIndex() != (on ? 1 : 0)) viewMode_->setCurrentIndex(on ? 1 : 0);
-    category_->setVisible(!on);
     if (importBtn_) importBtn_->setVisible(!on && !remote_);
     if (catBtn_) catBtn_->setVisible(!on && !remote_);
     search_->setPlaceholderText(on ? TR("Keresés a lejátszott elemek között…") : TR("Keresés cím, előadó szerint…"));
     log_->setVisible(on);
+    updateTreeVisibility();
     if (on) {
         view_->hide();
         empty_->hide();
@@ -1914,6 +2040,8 @@ void LibraryPanel::setRemoteMode(bool on)
     remote_ = on;
     importBtn_->setVisible(!on);
     catBtn_->setVisible(!on);
+    if (tree_) tree_->setAcceptItems(!on);
+    updateTreeVisibility();
 }
 
 // Élő stream (Icecast / Shoutcast, http vagy https) a hangtárban: cím, URL, kategória és tervezett hossz. Adásban a
@@ -1944,7 +2072,7 @@ void LibraryPanel::editStream(int itemId)
     auto *cat = new QComboBox;
     for (const Category &c : db_->itemCategories()) cat->addItem(swatch(QColor(c.color)), c.name, c.id);
     if (itemId) cat->setCurrentIndex(std::max(0, cat->findData(cur.categoryId)));
-    else if (category_->currentData().toInt() > 0) cat->setCurrentIndex(std::max(0, cat->findData(category_->currentData())));
+    else if (selCat_ > 0) cat->setCurrentIndex(std::max(0, cat->findData(selCat_)));
     auto *len = new QTimeEdit(QTime(0, 0).addMSecs(int(itemId ? cur.durationMs : 3600000)));
     len->setDisplayFormat(QStringLiteral("HH:mm:ss"));
     len->setMinimumTime(QTime(0, 0, 10));

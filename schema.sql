@@ -346,6 +346,15 @@ INSERT INTO week_grids (id, name, position) VALUES (1, '', 1);
 
 -- Kategóriákat a felhasználó hoz létre, ezért nincs előre feltöltött lista.
 
-PRAGMA user_version = 24;
+-- Egy elem több kategóriában (25. séma): a fő kategória (items.category_id) mellett további kategóriák.
+CREATE TABLE item_categories (
+    id          INTEGER PRIMARY KEY,
+    item_id     INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+    category_id INTEGER NOT NULL REFERENCES categories(id) ON DELETE CASCADE,
+    UNIQUE (item_id, category_id)
+) STRICT;
+CREATE INDEX idx_item_categories_cat ON item_categories(category_id);
+
+PRAGMA user_version = 25;
 
 COMMIT;

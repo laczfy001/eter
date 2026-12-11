@@ -19,6 +19,8 @@ private:
     void addExternalPage(class QVBoxLayout *root);
     void addWebhooksPage(class QVBoxLayout *root);   // Webhookok (SettingsWebhooks.cpp)
     void addRemoteControlPage(class QVBoxLayout *root);   // Távoli vezérlés (SettingsRemoteControl.cpp)
+    void addPresenterPage(class QVBoxLayout *root, class Database *db);   // Műsorvezetői nézet (SettingsPresenter.cpp)
+    void addShortcutsPage(class QVBoxLayout *root);   // Gyorsbillentyűk (SettingsShortcuts.cpp)
     void addMicPage(class QVBoxLayout *root);        // Mikrofon (ON AIR)   // Külső playlistek (SettingsExternal.cpp)
 
     MainWindow *main_;

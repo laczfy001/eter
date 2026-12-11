@@ -9,6 +9,7 @@
 #include <QRegularExpression>
 #include "i18n.h"
 #include <QFontDatabase>
+#include <string_view>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPalette>
@@ -42,6 +43,10 @@ QStatusBar QLabel { color: #9aa3af; font-size: 12px; padding: 0 6px; }
 #tabRow QToolButton:disabled { color: #6b7380; }
 
 #modeSwitch { background: #121418; border: 1px solid #30353e; border-radius: 5px; }
+#viewSwitch { background: #121418; border: 1px solid #30353e; border-radius: 5px; }
+#viewSwitch QPushButton { background: transparent; border: 0; border-radius: 3px; padding: 0; min-height: 0; }
+#viewSwitch QPushButton:hover { background: #23272e; }
+#viewSwitch QPushButton:checked { background: @ACC@; border: 0; }
 #segment { background: #121418; border: 1px solid #30353e; border-radius: 5px; }
 #segment QToolButton { border: 0; border-radius: 3px; padding: 4px 12px; color: #c9ced6; background: transparent; }
 #segment QToolButton:checked { background: #3a4150; color: #ffffff; font-weight: 600; }
@@ -53,8 +58,8 @@ QToolButton#rateBtn:disabled { color: #4a5160; }
 #viewSwitch QToolButton { border: 0; border-radius: 3px; padding: 3px 14px; color: #c9ced6; font-size: 13px; font-weight: 600; background: transparent; }
 #viewSwitch QToolButton:checked { background: #3a4150; color: #ffffff; }
 #viewSwitch QToolButton:hover:!checked { color: #ffffff; }
-#tabRow #modeSwitch QToolButton { border: 0; border-radius: 3px; padding: 3px 12px; color: #c9ced6; font-size: 12px; font-weight: 400; }
-#tabRow #modeSwitch QToolButton:checked { background: @ACC@; color: @ONACC@; font-weight: 600; border: 0; }
+#modeSwitch QToolButton { border: 0; border-radius: 3px; padding: 3px 12px; color: #c9ced6; font-size: 12px; font-weight: 400; }
+#modeSwitch QToolButton:checked { background: @ACC@; color: @ONACC@; font-weight: 600; border: 0; }
 QLineEdit { background: #121418; border: 1px solid #30353e; border-radius: 4px; padding: 0 8px; min-height: 26px; selection-background-color: #3a4150; }
 QLineEdit:focus { border-color: #5cb0ff; }
 QListWidget { background: #121418; border: 1px solid #30353e; border-radius: 4px; outline: 0; }
@@ -94,12 +99,12 @@ QLabel#bigTime { font-size: 34px; font-weight: 500; }
 QLabel#bigTime[onair="true"] { color: @ACC@; }
 QLabel#clock { font-size: 32px; font-weight: 500; }
 QLabel#intro { font-size: 13px; font-weight: 500; color: #8cc8ff; min-height: 18px; }
-QLabel#intro[live="true"] { font-size: 15px; font-weight: 600; color: #121418; background: #5cb0ff; border-radius: 3px; padding: 0 6px; }
+QLabel#intro[live="true"] { font-size: 15px; font-weight: 600; color: @ONINFO@; background: #5cb0ff; border-radius: 3px; padding: 0 6px; }
 QLabel#mono { color: #c9ced6; }
 QLabel#badge1 { font-weight: 600; background: @PA@; color: @ONPA@; border-radius: 3px; padding: 1px 7px; }
 QLabel#badge2 { font-weight: 600; background: @PB@; color: @ONPB@; border-radius: 3px; padding: 1px 7px; }
 QLabel#badge3 { font-weight: 600; background: @PC@; color: @ONPC@; border-radius: 3px; padding: 1px 7px; }
-QLabel#vtChip { font-size: 11px; font-weight: 700; background: #f472b6; color: #1a0b14; border-radius: 9px; padding: 1px 9px; }
+QLabel#vtChip { font-size: 11px; font-weight: 700; background: #f472b6; color: @ONVT@; border-radius: 9px; padding: 1px 9px; }
 QLabel#badgeP { font-weight: 600; background: #3a4150; color: #e8eaed; border-radius: 3px; padding: 1px 7px; }
 
 QLabel#pill { font-size: 11px; font-weight: 600; letter-spacing: 1px; border-radius: 9px; padding: 1px 9px; border: 1px solid #454b57; color: #9aa3af; }
@@ -216,6 +221,9 @@ const QList<Role> &roles()
         {QStringLiteral("player0"), QT_TR_NOOP("A lejátszó"), QT_TR_NOOP("Az A lejátszó betűjele, a mini mixer és a playlist jelölése."), QColor("#f5a524")},
         {QStringLiteral("player1"), QT_TR_NOOP("B lejátszó"), QT_TR_NOOP("A B lejátszó betűjele, a mini mixer és a playlist jelölése."), QColor("#5cb0ff")},
         {QStringLiteral("player2"), QT_TR_NOOP("C lejátszó"), QT_TR_NOOP("A C lejátszó betűjele, a mini mixer és a playlist jelölése."), QColor("#3fd0b5")},
+        {QStringLiteral("meter0"), QT_TR_NOOP("Alacsony szint"), QT_TR_NOOP("A szintjelzők színe −12 dB alatt."), QColor("#3fd0b5")},
+        {QStringLiteral("meter1"), QT_TR_NOOP("Közepes szint"), QT_TR_NOOP("A szintjelzők színe −12 és −3 dB között."), QColor("#f5a524")},
+        {QStringLiteral("meter2"), QT_TR_NOOP("Csúcsszint"), QT_TR_NOOP("A szintjelzők színe −3 dB fölött és a túlvezérlés jelzése."), QColor("#ff5a4f")},
     };
     return r;
 }
@@ -239,26 +247,26 @@ namespace {
 struct BuiltIn {
     const char *id;
     const char *name;
-    const char *colors[13];     // a roles() sorrendjében
+    const char *colors[16];     // a roles() sorrendjében (a szintjelzők színei: amit a séma a 0.75 előtt mutatott)
 };
 const BuiltIn kBuiltIns[] = {
     {"eter", QT_TR_NOOP("Éter (sötét)"),
-     {"#121418", "#1b1e24", "#23272e", "#30353e", "#e8eaed", "#9aa3af", "#f5a524", "#5cb0ff", "#45d483", "#ff8f85", "#f5a524", "#5cb0ff", "#3fd0b5"}},
+     {"#121418", "#1b1e24", "#23272e", "#30353e", "#e8eaed", "#9aa3af", "#f5a524", "#5cb0ff", "#45d483", "#ff8f85", "#f5a524", "#5cb0ff", "#3fd0b5", "#3fd0b5", "#f5a524", "#ff5a4f"}},
     {"graphite", QT_TR_NOOP("Grafit"),
-     {"#161616", "#1f1f1f", "#2a2a2a", "#3a3a3a", "#ececec", "#a3a3a3", "#7aa7ff", "#7aa7ff", "#4cc38a", "#ff7b72", "#f5a524", "#7aa7ff", "#3fd0b5"}},
+     {"#161616", "#1f1f1f", "#2a2a2a", "#3a3a3a", "#ececec", "#a3a3a3", "#7aa7ff", "#7aa7ff", "#4cc38a", "#ff7b72", "#f5a524", "#7aa7ff", "#3fd0b5", "#47d1ac", "#7aa7ff", "#ff493f"}},
     {"midnight", QT_TR_NOOP("Éjkék"),
-     {"#0b1322", "#111d33", "#182943", "#253a5c", "#e6edf7", "#8fa3c0", "#ffb020", "#64b5ff", "#45d483", "#ff8f85", "#ffb020", "#64b5ff", "#3fd0b5"}},
+     {"#0b1322", "#111d33", "#182943", "#253a5c", "#e6edf7", "#8fa3c0", "#ffb020", "#64b5ff", "#45d483", "#ff8f85", "#ffb020", "#64b5ff", "#3fd0b5", "#37d1c4", "#ffb020", "#fe5a50"}},
     {"contrast", QT_TR_NOOP("Nagy kontraszt"),
-     {"#000000", "#0b0b0b", "#1c1c1c", "#7a7a7a", "#ffffff", "#d0d0d0", "#ffd400", "#4fc3ff", "#3ce37a", "#ff6b6b", "#ffd400", "#4fc3ff", "#3ce3c0"}},
+     {"#000000", "#0b0b0b", "#1c1c1c", "#7a7a7a", "#ffffff", "#d0d0d0", "#ffd400", "#4fc3ff", "#3ce37a", "#ff6b6b", "#ffd400", "#4fc3ff", "#3ce3c0", "#6cf6d2", "#ffd400", "#fc3835"}},
     {"light", QT_TR_NOOP("Világos"),
-     {"#e9ecf0", "#ffffff", "#f3f4f6", "#cfd4dc", "#1c1f24", "#5f6773", "#d97a0b", "#1f6fd1", "#1e8f4e", "#cc3b3b", "#d97a0b", "#1f6fd1", "#11897a"}},
+     {"#e9ecf0", "#ffffff", "#f3f4f6", "#cfd4dc", "#1c1f24", "#5f6773", "#d97a0b", "#1f6fd1", "#1e8f4e", "#cc3b3b", "#d97a0b", "#1f6fd1", "#11897a", "#006a50", "#d97a0b", "#f43330"}},
 };
 
 Colors builtInColors(const BuiltIn &b)
 {
     Colors c;
     const auto &rs = roles();
-    for (int i = 0; i < rs.size() && i < 13; ++i) c[rs[i].key] = QColor(b.colors[i]);
+    for (int i = 0; i < rs.size() && i < 16; ++i) c[rs[i].key] = QColor(b.colors[i]);
     return c;
 }
 
@@ -418,7 +426,11 @@ int fontPx()
 
 QString css(const QString &sheetIn)
 {
-    const QString sheet = scaleFonts(sheetIn);
+    return mapColors(scaleFonts(sheetIn));
+}
+
+QString mapColors(const QString &sheet)
+{
     if (g_identity) return sheet;
     static const QRegularExpression re(QStringLiteral("#([0-9a-fA-F]{6})\\b"));
     QString out;
@@ -570,16 +582,51 @@ QColor playerColor(int i) { return players[std::clamp(i, 0, 2)]; }
 
 QColor onColor(const QColor &col)
 {
-    // Sötét szöveg világos háttéren, fehér a sötéten (relatív fényesség).
-    const double l = 0.2126 * col.redF() + 0.7152 * col.greenF() + 0.0722 * col.blueF();
-    return l > 0.45 ? QColor("#121418") : QColor("#ffffff");
+    // Sötét vagy fehér szöveg: amelyik jobban olvasható ezen a háttéren (döntetlen közelében a fehér marad).
+    const QColor dark("#121418"), white("#ffffff");
+    return contrast(dark, col) > contrast(white, col) * 1.15 ? dark : white;
+}
+
+QColor readable(const QColor &fg, const QColor &bg, double minContrast)
+{
+    // A szöveg világosságát a fekete vagy a fehér felé tolja, amíg el nem éri a kívánt kontrasztot; az árnyalat marad.
+    if (!fg.isValid() || !bg.isValid() || contrast(fg, bg) >= minContrast) return fg;
+    const QColor target = contrast(QColor(Qt::black), bg) >= contrast(QColor(Qt::white), bg) ? QColor(Qt::black) : QColor(Qt::white);
+    for (int k = 1; k <= 20; ++k) {
+        const double t = k / 20.0;
+        const QColor m = QColor::fromRgbF(fg.redF() + (target.redF() - fg.redF()) * t, fg.greenF() + (target.greenF() - fg.greenF()) * t,
+                                          fg.blueF() + (target.blueF() - fg.blueF()) * t);
+        if (contrast(m, bg) >= minContrast) return m;
+    }
+    return target;
+}
+
+bool autoContrast()
+{
+    return QSettings().value(QStringLiteral("ui/autoContrast"), true).toBool();
+}
+
+void setAutoContrast(bool on)
+{
+    QSettings().setValue(QStringLiteral("ui/autoContrast"), on);
+    reapply();
+}
+
+QColor meterColor(int i)
+{
+    return g_cur.value(QStringLiteral("meter%1").arg(std::clamp(i, 0, 2)), defaultColors().value(QStringLiteral("meter%1").arg(std::clamp(i, 0, 2))));
+}
+
+QColor effectiveRole(const QString &key)
+{
+    return g_cur.value(key);
 }
 
 // A szerepek tárolása (gépenként): a kiemelő szín és a lejátszók a korábbi kulcsokon maradnak.
 static QString roleKey(const QString &role)
 {
     if (role == QLatin1String("accent")) return QStringLiteral("ui/accent");
-    if (role.startsWith(QLatin1String("player"))) return QStringLiteral("ui/") + role;
+    if (role.startsWith(QLatin1String("player")) || role.startsWith(QLatin1String("meter"))) return QStringLiteral("ui/") + role;
     return QStringLiteral("ui/color/") + role;
 }
 
@@ -587,9 +634,15 @@ Colors currentColors()
 {
     QSettings s;
     Colors out;
+    Colors fromScheme;       // a 0.75 előtti beállításokban nincs szintjelző-szín: a kiválasztott séma adja
     for (const Role &r : roles()) {
-        const QColor v(s.value(roleKey(r.key), r.def.name()).toString());
-        out[r.key] = v.isValid() ? v : r.def;
+        QColor def = r.def;
+        if (r.key.startsWith(QLatin1String("meter")) && !s.contains(roleKey(r.key))) {
+            if (fromScheme.isEmpty()) fromScheme = scheme(s.value(QStringLiteral("ui/scheme"), QStringLiteral("builtin:eter")).toString()).colors;
+            def = fromScheme.value(r.key, r.def);
+        }
+        const QColor v(s.value(roleKey(r.key), def.name()).toString());
+        out[r.key] = v.isValid() ? v : def;
     }
     return out;
 }
@@ -625,8 +678,25 @@ void loadColors()
     const Colors def = defaultColors();
     g_identity = true;
     for (const Role &r : roles())
-        if (!r.key.startsWith(QLatin1String("player")) && g_cur[r.key].rgb() != def[r.key].rgb())
+        if (!r.key.startsWith(QLatin1String("player")) && !r.key.startsWith(QLatin1String("meter")) && g_cur[r.key].rgb() != def[r.key].rgb())
             g_identity = false;
+    if (autoContrast()) {
+        // Olvashatóság: a szöveg és a halvány szöveg a háttéren, a paneleken és a gombokon is olvasható legyen
+        // (a leképezés ezekből számolja a köztes szövegárnyalatokat is). A gyári sémákban nem változtat semmit.
+        // Először a szöveg a paneleken; ha a háttér vagy a gombok színe a szöveggel ütközik (pl. világos háttér sötét
+        // panelekkel), azok világossága igazodik a szöveghez. Végül a halvány szöveg mindhárom felületen.
+        auto setRole = [&](const char *key, const QColor &v) {
+            if (v.rgb() == g_cur[key].rgb()) return;
+            g_cur[key] = v;
+            if (v.rgb() != def[key].rgb()) g_identity = false;
+        };
+        setRole("text", readable(g_cur["text"], g_cur["panel"], 4.5));
+        setRole("bg", readable(g_cur["bg"], g_cur["text"], 4.5));
+        setRole("raised", readable(g_cur["raised"], g_cur["text"], 4.0));
+        QColor m = g_cur["muted"];
+        for (const char *b : {"panel", "bg", "raised"}) m = readable(m, g_cur[b], 3.2);
+        setRole("muted", m);
+    }
     bg = g_cur["bg"];
     panel = g_cur["panel"];
     panel2 = g_cur["raised"];
@@ -661,6 +731,8 @@ QString styleSheet()
     qss.replace(QLatin1String("@ACCSOFT@"), amberSoft.name());
     qss.replace(QLatin1String("@ACCDIS@"), mix(bg, amber, 0.35).name());
     qss.replace(QLatin1String("@ONACC@"), onColor(amber).name());
+    qss.replace(QLatin1String("@ONINFO@"), onColor(c("#5cb0ff")).name());
+    qss.replace(QLatin1String("@ONVT@"), onColor(c("#f472b6")).name());
     qss.replace(QLatin1String("@ACC@"), amber.name());
     qss.replace(QLatin1String("@ONPA@"), onColor(players[0]).name());
     qss.replace(QLatin1String("@ONPB@"), onColor(players[1]).name());

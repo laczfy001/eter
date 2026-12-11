@@ -26,6 +26,15 @@
 #include <QTimer>
 #include <QToolButton>
 #include <QPainter>
+#include <QPainterPath>
+#include <QShortcut>
+#include <QMap>
+#include <memory>
+#include <QPushButton>
+#include "ChannelMixer.h"
+#include <QToolBar>
+#include <QLabel>
+#include <QBoxLayout>
 #include "Theme.h"
 
 static constexpr int kDockVersion = 1;
@@ -110,6 +119,10 @@ void MainWindow::setupDocks()
         const bool on = !docks_["info"]->isHidden();
         if (library_) library_->setInfoOpen(on);
         if (infoAction_) infoAction_->setChecked(on);
+    });
+    // Letisztult nézetben a kapcsolók az Adásvezérléssel együtt mozognak (ha az nem látszik, a fejlécbe kerülnek).
+    connect(docks_["control"], &QDockWidget::visibilityChanged, this, [this](bool) {
+        QTimer::singleShot(0, this, [this] { placeSwitches(); });
     });
     // Az A/B/C sáv megjelenése a régi kapcsolóval (Beállítások → Megjelenés) is egyezzen.
     connect(docks_["strip"], &QDockWidget::visibilityChanged, this, [this](bool) {
@@ -281,7 +294,8 @@ void MainWindow::applyDockFeatures()
                               : QDockWidget::DockWidgetMovable | QDockWidget::DockWidgetFloatable | QDockWidget::DockWidgetClosable);
         if (DockTitleBar *t = dockTitle(d)) {
             t->setLocked(frozen);
-            t->setFixed(!docking_);
+            // Letisztult nézetben zárolva a panelek címsor nélkül (feloldva visszajön a fogantyú és a gombok).
+            t->setFixed(!docking_ || (cleanUi_ && layoutLocked_));
         }
     }
     if (layoutBtn_) {
@@ -292,6 +306,14 @@ void MainWindow::applyDockFeatures()
                                                : TR("Panelek és elrendezések"));
         layoutBtn_->adjustSize();
         layoutBtn_->updateGeometry();   // a menüsor sarka igazodjon a felirathoz
+    }
+    if (cleanLayoutBtn_) {
+        // A letisztult fejléc gombja is mutassa a zárolást (lakat ikon, felirat), mint a klasszikus.
+        cleanLayoutBtn_->setIcon(layoutIcon(frozen));
+        cleanLayoutBtn_->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+        cleanLayoutBtn_->setText((!docking_ ? TR("Fix elrendezés") : layoutLocked_ ? TR("Elrendezés zárolva") : TR("Elrendezés"))
+                                 + QStringLiteral(" ▾"));
+        cleanLayoutBtn_->setToolTip(layoutBtn_ ? layoutBtn_->toolTip() : QString());
     }
     if (lockAction_) lockAction_->setEnabled(docking_);
     fillWindowsMenu();
@@ -403,7 +425,7 @@ void MainWindow::fillLayoutMenu(QMenu *m)
         // Állandó művelet (a menük újraépülnek, a gyorsbillentyű viszont mindig működjön). Ctrl+L az Adásnaplóé.
         lockAction_ = new QAction(TR("Elrendezés zárolása"), this);
         lockAction_->setCheckable(true);
-        lockAction_->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_L));
+        bindShortcut(QStringLiteral("layout_lock"), lockAction_);
         lockAction_->setShortcutContext(Qt::ApplicationShortcut);
         connect(lockAction_, &QAction::triggered, this, [this](bool on) { setLayoutLocked(on); });
         addAction(lockAction_);
@@ -428,7 +450,22 @@ void MainWindow::fillPanelsMenu(QMenu *m)
         connect(dockingAction_, &QAction::triggered, this, [this](bool on) { setDockingEnabled(on); });
     }
     dockingAction_->setChecked(docking_);
+    if (presenterAction_) {
+        m->addAction(presenterAction_);
+        m->addSeparator();
+    }
     m->addAction(dockingAction_);
+    {
+        QAction *clean = m->addAction(TR("Letisztult főablak"));
+        clean->setCheckable(true);
+        clean->setChecked(cleanUi_);
+        clean->setToolTip(TR("Egysoros fejléc ☰ menüvel, címsor nélküli panelek, tömör keverő; kikapcsolva a klasszikus főablak"));
+        connect(clean, &QAction::triggered, this, [this](bool on) {
+            setCleanUi(on);
+            say(on ? TR("Letisztult főablak: a menü a ☰ gomb alatt; a panelek az Elrendezés → Elrendezés zárolása kikapcsolásával mozgathatók.")
+                   : TR("Klasszikus főablak."), 8000);
+        });
+    }
     m->addSeparator();
     QAction *head = m->addAction(docking_ ? TR("Panelek") : TR("Panelek (fix elrendezés)"));
     head->setEnabled(false);
@@ -475,4 +512,207 @@ QMenu *MainWindow::createPopupMenu()
     auto *m = new QMenu(this);
     fillPanelsMenu(m);
     return m;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Letisztult főablak
+
+// Új telepítésen a letisztult főablak az alapértelmezett. Ahol már van mentett elrendezés (korábbi verzió), és még
+// senki nem választott, ott a megszokott klasszikus nézet marad; a választás egyszer elmentődik.
+bool MainWindow::cleanUiSetting()
+{
+    QSettings s;
+    if (!s.contains(QStringLiteral("ui/clean"))) s.setValue(QStringLiteral("ui/clean"), !s.contains(QStringLiteral("ui/dock/state")));
+    return s.value(QStringLiteral("ui/clean"), true).toBool();
+}
+
+void MainWindow::buildBurgerMenu(QMenu *m)
+{
+    // A menüsor menüi változatlanul (a menüsor ilyenkor rejtve van, a menük ugyanazok).
+    m->clear();
+    for (QAction *a : menuBar()->actions())
+        if (a->menu()) m->addMenu(a->menu());
+}
+
+void MainWindow::updateDbStatus()
+{
+    if (!dbStatus_) return;
+    if (cleanUi_) {
+        dbStatus_->setText(TR("Adatbázis: %1 elem").arg(db_->itemCount()));
+        dbStatus_->setToolTip(db_->path());
+    } else {
+        dbStatus_->setText(TR("Adatbázis: %1 · %2 elem").arg(db_->path()).arg(db_->itemCount()));
+        dbStatus_->setToolTip(QString());
+    }
+}
+
+// A jobb szélső sáv ikonjai: számkérések (beszédbuborék), jegyzetek (sorok), infó (kör, benne i).
+static QIcon railIcon(int kind)
+{
+    QPixmap pm(QSize(20, 20) * 2);
+    pm.setDevicePixelRatio(2);
+    pm.fill(Qt::transparent);
+    QPainter p(&pm);
+    p.setRenderHint(QPainter::Antialiasing);
+    p.setPen(QPen(theme::c("#c9ced6"), 1.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    p.setBrush(Qt::NoBrush);
+    if (kind == 0) {
+        QPainterPath b;
+        b.addRoundedRect(QRectF(3, 4, 14, 10), 3, 3);
+        p.drawPath(b);
+        p.drawLine(QPointF(7, 14), QPointF(6, 17.5));
+        p.drawLine(QPointF(6, 17.5), QPointF(10, 14));
+        p.drawLine(QPointF(7, 8), QPointF(13, 8));
+        p.drawLine(QPointF(7, 11), QPointF(11, 11));
+    } else if (kind == 1) {
+        p.drawRoundedRect(QRectF(4, 3, 12, 14), 2, 2);
+        for (double y : {7.0, 10.0, 13.0}) p.drawLine(QPointF(7, y), QPointF(13, y));
+    } else {
+        p.drawEllipse(QRectF(3, 3, 14, 14));
+        p.drawLine(QPointF(10, 9), QPointF(10, 14));
+        p.setBrush(theme::c("#c9ced6"));
+        p.drawEllipse(QPointF(10, 6.3), 0.9, 0.9);
+    }
+    return QIcon(pm);
+}
+
+// Az Átmenetek és az Üzemmód: a fülsorban egymás mellett, vagy letisztult nézetben az Adásvezérlésben egymás alatt.
+// Ha az Adásvezérlés nem látszik (bezárták, vagy a többi lapon rejtve van), letisztult nézetben is a fejlécbe kerülnek.
+void MainWindow::placeSwitches()
+{
+    if (!switchesBox_ || !tabsLayout_ || !ctlLayout_) return;
+    QDockWidget *ctl = docks_.value(QStringLiteral("control"));
+    const bool inCtl = cleanUi_ && ctl && !ctl->isHidden();
+    const bool nowInCtl = ctlLayout_->indexOf(switchesBox_) >= 0;
+    if (inCtl != nowInCtl || (!inCtl && tabsLayout_->indexOf(switchesBox_) < 0)) {
+        if (nowInCtl) ctlLayout_->removeWidget(switchesBox_);
+        else tabsLayout_->removeWidget(switchesBox_);
+        if (inCtl) ctlLayout_->addWidget(switchesBox_);
+        else tabsLayout_->insertWidget(tabsLayout_->indexOf(cleanLayoutBtn_), switchesBox_, 0, Qt::AlignVCenter);
+    }
+    const QBoxLayout::Direction dir = inCtl ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight;
+    switchesLayout_->setDirection(dir);
+    switchesLayout_->setSpacing(inCtl ? 6 : 16);
+    for (QBoxLayout *l : {mixSwLayout_, modeSwLayout_}) {
+        l->setDirection(dir);
+        l->setSpacing(inCtl ? 2 : 6);
+    }
+    for (QLabel *l : {mixLabel_, modeLabel_})
+        if (l) l->setAlignment(inCtl ? Qt::AlignLeft | Qt::AlignVCenter : Qt::AlignCenter);
+    switchesBox_->show();
+}
+
+void MainWindow::setCleanUi(bool on, bool fromUser)
+{
+    const bool changed = on != cleanUi_;
+    cleanUi_ = on;
+    QSettings().setValue(QStringLiteral("ui/clean"), on);
+    // Fejléc: ☰ menü, a menüsor rejtve; az Elrendezés, a Műsorvezetői nézet és a ⚙ a fejléc jobb szélén.
+    menuBar()->setVisible(!on);
+    for (QWidget *w : {static_cast<QWidget *>(burgerBtn_), static_cast<QWidget *>(brandLabel_), static_cast<QWidget *>(cleanLayoutBtn_),
+                       static_cast<QWidget *>(cleanPresenterBtn_), static_cast<QWidget *>(gearBtn_)})
+        if (w) w->setVisible(on);
+    // A menük Alt+betűvel a ☰ alól (a rejtett menüsor ezt nem kezeli).
+    qDeleteAll(altShortcuts_);
+    altShortcuts_.clear();
+    if (on) {
+        // Betűnként egy gyorsbillentyű; ha több menünek ugyanaz a betűje (például egy fordításban), az ismételt
+        // lenyomás a következőt nyitja (két azonos QShortcut egyikét sem indítaná el).
+        QMap<QChar, QList<QMenu *>> byKey;
+        for (QAction *a : menuBar()->actions()) {
+            QMenu *sub = a->menu();
+            const int amp = a->text().indexOf(QLatin1Char('&'));
+            if (!sub || amp < 0 || amp + 1 >= a->text().size()) continue;
+            byKey[a->text().at(amp + 1).toUpper()] << sub;
+        }
+        for (auto it = byKey.cbegin(); it != byKey.cend(); ++it) {
+            auto *sc = new QShortcut(QKeySequence(QStringLiteral("Alt+") + it.key()), this);
+            const QList<QMenu *> menus = it.value();
+            auto next = std::make_shared<int>(0);
+            connect(sc, &QShortcut::activated, this, [this, menus, next] {
+                QMenu *sub = menus.value(*next % menus.size());
+                *next = (*next + 1) % menus.size();
+                for (QMenu *m : menus)
+                    if (m != sub && m->isVisible()) m->hide();
+                if (sub) sub->popup(burgerBtn_->mapToGlobal(QPoint(0, burgerBtn_->height())));
+            });
+            altShortcuts_ << sc;
+        }
+    }
+    placeSwitches();
+    // Tömör keverő (a gombbal kinyitható).
+    if (mixer_) mixer_->setCompact(on);
+    if (mixerToggle_) {
+        mixerToggle_->setVisible(on);
+        mixerToggle_->setText(TR("Keverő ▸"));
+    }
+    // Playlist: a Törlés és a Lista ürítése a ⋯ menüben.
+    if (plDel_) plDel_->setVisible(!on);
+    if (plClear_) plClear_->setVisible(!on);
+    if (plMore_) plMore_->setVisible(on);
+    // Jobb szélső sáv: Számkérések, Jegyzetek, Infó.
+    if (on && !rail_) {
+        rail_ = new QToolBar(TR("Mellékpanelek"), this);
+        rail_->setObjectName("sideRail");
+        rail_->setMovable(false);
+        rail_->setFloatable(false);
+        rail_->setOrientation(Qt::Vertical);
+        rail_->setIconSize(QSize(20, 20));
+        rail_->setContextMenuPolicy(Qt::PreventContextMenu);
+        rail_->toggleViewAction()->setVisible(false);
+        const std::pair<const char *, QString> items[] = {
+            {"requests", TR("Számkérések")}, {"notes", TR("Jegyzetek")}, {"info", TR("Infó (Ctrl+I)")}};
+        int k = 0;
+        for (const auto &[key, tip] : items) {
+            QDockWidget *d = docks_.value(QString::fromLatin1(key));
+            QAction *a = rail_->addAction(railIcon(k++), tip);
+            a->setCheckable(true);
+            if (!d) continue;
+            a->setChecked(!d->isHidden());
+            connect(a, &QAction::triggered, this, [this, d](bool show) {
+                if (show) {
+                    if (stack_ && stack_->currentIndex() != 0 && !d->isFloating()) showPage(0);
+                    d->show();
+                    d->raise();
+                } else {
+                    d->hide();
+                }
+            });
+            connect(d, &QDockWidget::visibilityChanged, a, [a, d](bool) { a->setChecked(!d->isHidden()); });
+        }
+        addToolBar(Qt::RightToolBarArea, rail_);
+    }
+    if (rail_) rail_->setVisible(on);
+    applyTabVisibility();
+    updateDbStatus();
+    if (changed && fromUser && on && docking_ && docksReady_) {
+        // Letisztult nézetben zárolva indul (címsor nélküli panelek); feloldva a panelek ugyanúgy mozgathatók.
+        // A korábbi zárolás a klasszikusra visszaváltáskor visszajön.
+        QSettings().setValue(QStringLiteral("ui/cleanPrevLocked"), layoutLocked_);
+        setLayoutLocked(true);
+        QDockWidget *player = docks_.value(QStringLiteral("player")), *ctl = docks_.value(QStringLiteral("control")),
+                    *clock = docks_.value(QStringLiteral("clock")), *mixer = docks_.value(QStringLiteral("mixer"));
+        if (player && ctl && clock && mixer && !maxDock_) {
+            auto sizes = [this, player, ctl, clock, mixer] {
+                resizeDocks({player, ctl, clock}, {1000, 270, 170}, Qt::Horizontal);
+                resizeDocks({clock, mixer}, {100, 110}, Qt::Vertical);
+            };
+            sizes();
+            QTimer::singleShot(0, this, sizes);
+        }
+    }
+    if (changed && fromUser && !on && docking_ && docksReady_) {
+        setLayoutLocked(QSettings().value(QStringLiteral("ui/cleanPrevLocked"), layoutLocked_).toBool());
+        QDockWidget *player = docks_.value(QStringLiteral("player")), *ctl = docks_.value(QStringLiteral("control")),
+                    *clock = docks_.value(QStringLiteral("clock")), *mixer = docks_.value(QStringLiteral("mixer"));
+        if (player && ctl && clock && mixer && !maxDock_) {
+            auto sizes = [this, player, ctl, clock, mixer] {   // a klasszikus felső sor arányai
+                resizeDocks({player, ctl, clock}, {1000, 230, 300}, Qt::Horizontal);
+                resizeDocks({clock, mixer}, {80, 170}, Qt::Vertical);
+            };
+            sizes();
+            QTimer::singleShot(0, this, sizes);
+        }
+    }
+    applyDockFeatures();
 }

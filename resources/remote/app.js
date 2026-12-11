@@ -35,6 +35,7 @@
     library: 'HANGTÁR', search: 'Keresés a hangtárban', searching: 'Keresés…', noHit: 'Nincs találat', addEnd: '+ Végére',
     cartwall: 'CARTWALL', played: 'lement', playing: 'ADÁSBAN', cued: 'kész', skipped: 'kihagyva', fixed: 'fix',
     rights: { view: 'Nézés', playlist: 'Playlist', live: 'Élő vezérlés', stop: 'Megállítás' },
+    remaining: 'HÁTRA', mode: 'ÜZEMMÓD', modeAuto: 'Automata', modeAssist: 'Asszisztált',
     cmdNames: { next: 'Következő', auto: 'Automata', stop: 'Megállítás', cart: 'Cartwall', add: 'Hozzáadás', move: 'Áthelyezés', remove: 'Törlés', undo: 'Visszavonás', search: 'Keresés' },
   };
   const EN = Object.assign({}, HU, {
@@ -66,6 +67,7 @@
     library: 'LIBRARY', search: 'Search the library', searching: 'Searching…', noHit: 'No results', addEnd: '+ To the end',
     cartwall: 'CARTWALL', played: 'played', playing: 'ON AIR', cued: 'ready', skipped: 'skipped', fixed: 'fixed',
     rights: { view: 'View', playlist: 'Playlist', live: 'Live control', stop: 'Stop' },
+    remaining: 'REMAINING', mode: 'MODE', modeAuto: 'Automatic', modeAssist: 'Assisted',
     cmdNames: { next: 'Next', auto: 'Auto', stop: 'Stop', cart: 'Cartwall', add: 'Add', move: 'Move', remove: 'Remove', undo: 'Undo', search: 'Search' },
   });
   const DE = Object.assign({}, EN, {
@@ -97,6 +99,7 @@
     library: 'BIBLIOTHEK', search: 'In der Bibliothek suchen', searching: 'Suche…', noHit: 'Keine Treffer', addEnd: '+ Ans Ende',
     cartwall: 'CARTWALL', played: 'gespielt', playing: 'ON AIR', cued: 'bereit', skipped: 'übersprungen', fixed: 'fest',
     rights: { view: 'Ansehen', playlist: 'Playlist', live: 'Live-Steuerung', stop: 'Stopp' },
+    remaining: 'VERBLEIBEND', mode: 'MODUS', modeAuto: 'Automatik', modeAssist: 'Assistiert',
     cmdNames: { next: 'Weiter', auto: 'Automatik', stop: 'Stopp', cart: 'Cartwall', add: 'Hinzufügen', move: 'Verschieben', remove: 'Entfernen', undo: 'Rückgängig', search: 'Suche' },
   });
   const NL = Object.assign({}, EN, {
@@ -128,6 +131,7 @@
     library: 'BIBLIOTHEEK', search: 'Zoeken in de bibliotheek', searching: 'Zoeken…', noHit: 'Geen resultaten', addEnd: '+ Naar het einde',
     cartwall: 'CARTWALL', played: 'gespeeld', playing: 'ON AIR', cued: 'klaar', skipped: 'overgeslagen', fixed: 'vast',
     rights: { view: 'Bekijken', playlist: 'Playlist', live: 'Livebesturing', stop: 'Stop' },
+    remaining: 'RESTEREND', mode: 'MODUS', modeAuto: 'Automaat', modeAssist: 'Geassisteerd',
     cmdNames: { next: 'Volgende', auto: 'Automaat', stop: 'Stop', cart: 'Cartwall', add: 'Toevoegen', move: 'Verplaatsen', remove: 'Verwijderen', undo: 'Ongedaan maken', search: 'Zoeken' },
   });
   const LANGS = { hu: HU, en: EN, de: DE, nl: NL };
@@ -309,7 +313,7 @@
     ui.lib = el('section', { class: 'card side' }, el('label', { class: 'cap', for: 'libsearch', text: L.library }), ui.searchIn, ui.results);
     ui.carts = el('section', { class: 'card side' });
     app.replaceChildren(
-      el('header', {}, el('strong', { text: L.title }), ui.station = el('span', { class: 'muted' }), el('span', { class: 'grow' }),
+      el('header', {}, el('strong', { class: 'brand', text: 'Éter' }), ui.station = el('span', { class: 'station' }), el('span', { class: 'grow' }),
         ui.conn, ui.devInfo, ui.lockBtn, ui.forget),
       ui.clock, ui.lockNote,
       el('main', { class: 'grid' }, el('div', { class: 'col' }, ui.now, ui.playlist), el('aside', { class: 'col' }, ui.cmds, ui.lib, ui.carts)));
@@ -449,30 +453,41 @@
   function renderNow() {
     const st = S.state || {};
     const n = st.now;
-    const kids = [];
+    const main = [];
+    const nx = (st.playlist || []).filter((x) => x.st === 'pending' || x.st === 'cued').slice(0, 2);
     if (n) {
-      kids.push(el('div', { class: 'row' }, el('span', { class: 'badge', text: `${L.onAir}${n.player ? ' · ' + n.player : ''}` }),
-        el('span', { class: 'muted', text: st.auto ? L.auto(true) : L.auto(false) })));
-      ui.count = el('div', { class: 'count' });
+      // Mint a főablak Adásban sávja: lejátszó betűje, ADÁSBAN, cím és előadó, a hátralévő idő, a haladás a mix out jelével.
+      ui.count = el('span', { class: 'count' });
       ui.bar = el('div', { class: 'bar' }, ui.fill = el('span'));
-      kids.push(el('div', { class: 'row end' }, el('div', { class: 'grow' }, el('div', { class: 'big', text: n.title || '' }),
-        el('div', { class: 'artist', text: n.artist || '' })), ui.count), ui.bar);
-      const nx = (st.playlist || []).filter((x) => x.st === 'pending' || x.st === 'cued').slice(0, 2);
+      if (n.mixOutMs && n.durMs) {   // a mix out jele (CSSOM-mal: a CSP nem enged inline stílust)
+        const mark = el('i', { title: `${L.mixOut}: ${fmt(n.mixOutMs)}` });
+        mark.style.left = `${Math.min(100, (100 * (n.durMs - n.mixOutMs)) / n.durMs)}%`;
+        ui.bar.append(mark);
+      }
+      main.push(el('div', { class: 'row' }, n.player ? el('span', { class: `chip ${n.player}`, text: n.player }) : null,
+        el('span', { class: 'badge', text: L.onAir })));
+      main.push(el('div', { class: 'row end' }, el('div', { class: 'grow' }, el('div', { class: 'big', text: n.title || '' }),
+        el('div', { class: 'artist', text: n.artist || '' })),
+        el('div', { class: 'remain' }, el('span', { class: 'cap', text: L.remaining }), ui.count)), ui.bar);
       const info = [];
       if (n.mixOutMs) info.push(`${L.mixOut}: ${fmt(n.mixOutMs)}`);
       if (nx.length) info.push(`${L.upNext}: ${nx.map((x) => x.title + (x.artist ? ' · ' + x.artist : '')).join(', ')}`);
-      kids.push(el('div', { class: 'muted small', text: info.join('  ·  ') }));
+      main.push(el('div', { class: 'muted small', text: info.join('  ·  ') }));
     } else {
       ui.count = ui.fill = null;
-      kids.push(el('div', { class: 'big muted', text: L.idle }));
+      main.push(el('div', { class: 'big muted', text: L.idle }));
     }
-    const stopRow = el('div', { class: 'row wrap' },
-      button(L.next, 'primary big-btn', 'live', true, () => send('next')),
-      button(L.auto(!!st.auto), '', 'live', true, () => send('auto', { on: !st.auto })),
-      el('span', { class: 'grow' }),
-      button(L.stop, 'danger', 'stop', true, () => { S.confirmStop = true; render(); }));
-    kids.push(stopRow);
-    if (!st.live && (can('live') || can('stop'))) kids.push(el('div', { class: 'livehint', text: L.liveOffHint }));
+    if (!st.live && (can('live') || can('stop'))) main.push(el('div', { class: 'livehint', text: L.liveOffHint }));
+    // Jobbra: a nagy Következő (a következő elem nevével), Megállítás, és az üzemmód kapcsolója, mint az Adásvezérlésben.
+    const nextBtn = button('', 'primary nextbtn', 'live', true, () => send('next'));
+    nextBtn.replaceChildren(document.createTextNode('▶ ' + L.next));
+    if (nx.length) nextBtn.append(el('small', { text: nx[0].title || '' }));
+    const modeBtn = (on, text) => button(text, on === !!st.auto ? 'on' : '', 'live', true, () => { if (on !== !!st.auto) send('auto', { on }); });
+    const side = [nextBtn,
+      button(L.stop, 'danger', 'stop', true, () => { S.confirmStop = true; render(); }),
+      el('span', { class: 'cap', text: L.mode }),
+      el('div', { class: 'seg' }, modeBtn(true, L.modeAuto), modeBtn(false, L.modeAssist))];
+    const kids = [el('div', { class: 'now-main' }, ...main), el('div', { class: 'now-side' }, ...side)];
     if (S.confirmStop) {
       kids.push(el('div', { class: 'confirm', role: 'alertdialog' }, el('span', { class: 'grow', text: L.stopAsk }),
         el('button', { text: L.cancel, onclick: () => { S.confirmStop = false; render(); } }),
@@ -522,9 +537,11 @@
         ondragover: (e) => { if (S.drag && movable) { e.preventDefault(); row.classList.add('over'); } },
         ondragleave: () => row.classList.remove('over'),
         ondrop: (e) => { e.preventDefault(); row.classList.remove('over'); dropOn(x.id); } },
-        el('span', { class: 'mono muted', text: x.start || '' }), el('span', { class: 'mono strong', text: fmt(x.lenMs || 0) }),
-        el('span', { class: 'ttl' }, x.title || '', el('span', { class: 'muted', text: x.artist ? ` · ${x.artist}` : '' })),
-        el('span', { class: 'muted small', text: x.cat || '' }), el('span', { class: 'st', text: stText }));
+        el('span', { class: 'num muted', text: x.start || '' }), el('span', { class: 'dot' }),
+        el('span', { class: 'num', text: fmt(x.lenMs || 0) }),
+        el('span', { class: 'two' }, el('span', { class: 'ttl', text: x.title || '' }), el('span', { class: 'art', text: x.artist || '' })),
+        el('span', { class: 'muted small', text: x.cat || '' }),
+        el('span', { class: `st${(x.st === 'playing' || x.st === 'cued') && x.player ? ' ' + x.player : ''}`, text: stText }));
       list.append(row);
     }
     list.append(el('div', { class: 'dropend', ondragover: (e) => { if (S.drag) e.preventDefault(); }, ondrop: (e) => { e.preventDefault(); dropOn('end'); } }));
@@ -559,7 +576,7 @@
   function renderCmds() {
     const names = { sent: L.sent, got: L.got, done: L.done };
     ui.cmds.replaceChildren(el('span', { class: 'cap', text: L.cmds }),
-      ...S.pending.map((p) => el('div', { class: 'cmd' }, el('span', { class: 'mono muted', text: p.time }), el('span', { class: 'grow', text: p.label }),
+      ...S.pending.map((p) => el('div', { class: 'cmd' }, el('span', { class: 'num muted', text: p.time }), el('span', { class: 'grow', text: p.label }),
         el('span', { class: `cst ${p.st}`, text: p.st === 'refused' ? L.refused + p.msg : p.st === 'failed' ? L.failed + p.msg : names[p.st] }))));
   }
 
@@ -583,9 +600,9 @@
       ...walls.map((w) => el('option', { value: w.id, selected: w.id === S.wall, text: w.name })));
     const wall = walls.find((w) => w.id === S.wall);
     ui.carts.replaceChildren(el('div', { class: 'row' }, el('span', { class: 'cap grow', text: L.cartwall }), sel),
-      el('div', { class: 'carts' }, ...(wall.slots || []).map((c) => {
+      el('div', { class: 'carts' }, ...(wall.cartSlots || wall.slots || []).map((c) => {
         const b = button(c.label || String(c.s + 1), 'cart', 'live', true, () => send('cart', { wall: wall.id, slot: c.s }, `${L.cmdNames.cart}: ${c.label}`));
-        if (/^#[0-9a-fA-F]{6}$/.test(c.color || '')) b.style.borderLeftColor = c.color;
+        if (/^#[0-9a-fA-F]{6}$/.test(c.color || '')) { b.style.borderTopColor = c.color; b.style.background = c.color + '26'; }
         return b;
       })));
   }

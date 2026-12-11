@@ -423,7 +423,10 @@ GenerateResult Scheduler::generateHours(QVector<QDateTime> hours, const QDateTim
         const Item &it = picker.all[i];
         // Kikapcsolt elem, vagy aminek nincs lejátszható hossza (sérült fájl): nem kerül be. (Élő stream: a tervezett hossza.)
         const bool playable = it.enabled && (it.durationMs > 0 || it.path.contains(QLatin1String("://")));
-        if (playable && !unavailable_.contains(it.id)) picker.byCategory[it.categoryId] << i;
+        if (playable && !unavailable_.contains(it.id)) {
+            picker.byCategory[it.categoryId] << i;
+            for (int c : it.extraCategories) picker.byCategory[c] << i;   // további kategóriák (egy elem több kategóriában)
+        }
         if (it.lastPlayedAt > 0) picker.note(it, it.lastPlayedAt);
     }
     // A már sorban álló elemek is számítanak az ismétlési szabálynál.

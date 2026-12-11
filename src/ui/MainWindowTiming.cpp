@@ -181,7 +181,7 @@ QVector<Item> MainWindow::fillPool(int fixRowId, int categoryId, const QSet<int>
         struct Cand { Item item; qint64 nearest; };
         QVector<Cand> all;
         for (const Item &it : const_cast<Database *>(db_)->items()) {
-            if (it.categoryId != categoryId || !it.enabled || it.airMs() <= 0 || missingItems_.contains(it.id) || avoidItems.contains(it.id)) continue;
+            if (!it.inCategory(categoryId) || !it.enabled || it.airMs() <= 0 || missingItems_.contains(it.id) || avoidItems.contains(it.id)) continue;
             if (const qint64 t = removedByHand_.value(it.id); t && QDateTime::currentMSecsSinceEpoch() - t < 2 * 3600 * 1000LL) continue;
             if (const QStringList names = artists::split(it.artist, seps, groups);
                 std::any_of(names.begin(), names.end(), [&](const QString &a) { return nearArtists.contains(a); }))

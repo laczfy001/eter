@@ -26,6 +26,7 @@ struct ProgramLogger::Worker {
     // csak a munkaszál használja
     lame_t lame = nullptr;
     FILE *file = nullptr;
+    bool skipping = false;                  // heti időrend: ez az óra kimarad (framesLeft a végéig számol)
     int64_t framesLeft = 0;                 // az óra végéig hátralévő képkockák
     QDateTime hour;
     std::vector<unsigned char> mp3;
@@ -101,9 +102,10 @@ struct ProgramLogger::Worker {
 
     void cleanup(const Config &c)
     {
-        // A megőrzési időnél régebbi saját fájlok törlése (csak a logger nevű fájlok, más nem).
+        // A megőrzési időnél régebbi saját fájlok törlése (csak a logger nevű fájlok, más nem). 0: örökre megőrzi.
+        if (c.keepDays <= 0) return;
         static const QRegularExpression re(QStringLiteral("^Eter-(\\d{4}-\\d{2}-\\d{2})-(\\d{2})00\\.mp3$"));
-        const QDate limit = eter::now().date().addDays(-std::max(1, c.keepDays));
+        const QDate limit = eter::now().date().addDays(-c.keepDays);
         const QDir dir(c.folder);
         for (const QFileInfo &fi : dir.entryInfoList({QStringLiteral("Eter-*.mp3")}, QDir::Files)) {
             const auto mt = re.match(fi.fileName());
@@ -140,6 +142,7 @@ struct ProgramLogger::Worker {
                     lock.unlock();
                     closeFile();
                     haveFile = false;
+                    skipping = false;
                     if (c.enabled) cleanup(c);
                     continue;
                 }
@@ -151,20 +154,32 @@ struct ProgramLogger::Worker {
             int frames = int(chunk.size() / 2);
             const float *p = chunk.data();
             while (frames > 0) {
-                if (!haveFile) {
-                    haveFile = openFile(c);
-                    if (!haveFile) break;                      // a hibát a felület mutatja; a következő darabnál újra próbálja
+                if (!haveFile && !skipping) {
+                    const QDateTime now = eter::now();
+                    if (!c.activeAt(now)) {
+                        // Heti időrenden kívüli óra: a hang az óra végéig eldobódik, utána újra dönt.
+                        const QDateTime hr(now.date(), QTime(now.time().hour(), 0));
+                        framesLeft = std::max<qint64>(1, now.msecsTo(hr.addSecs(3600))) * eter::kRate / 1000;
+                        skipping = true;
+                    } else {
+                        haveFile = openFile(c);
+                        if (!haveFile) break;                  // a hibát a felület mutatja; a következő darabnál újra próbálja
+                    }
                 }
                 // Az óra határán pontosan vált: az egyik fájl vége és a következő eleje hézag nélkül folytatódik.
                 const int take = int(std::min<int64_t>(frames, framesLeft));
-                write(p, take);
+                if (!skipping) write(p, take);
                 p += take * 2;
                 frames -= take;
                 framesLeft -= take;
                 if (framesLeft <= 0) {
-                    closeFile();
-                    haveFile = false;
-                    cleanup(c);
+                    if (skipping) {
+                        skipping = false;
+                    } else {
+                        closeFile();
+                        haveFile = false;
+                        cleanup(c);
+                    }
                 }
             }
         }
@@ -211,6 +226,51 @@ void ProgramLogger::feed(const float *stereo, int frames)
     w_->queue.emplace_back(stereo, stereo + size_t(frames) * 2);
     w_->queuedFrames += size_t(frames);
     w_->cv.notify_all();
+}
+
+bool ProgramLogger::Config::activeAt(const QDateTime &t) const
+{
+    if (!enabled) return false;
+    if (!weekly) return true;
+    return hours[size_t((t.date().dayOfWeek() - 1) * 24 + t.time().hour())];
+}
+
+QDateTime ProgramLogger::Config::nextStart(const QDateTime &t) const
+{
+    if (!enabled) return {};
+    const QDateTime hr(t.date(), QTime(t.time().hour(), 0));
+    for (int k = 1; k <= 168; ++k) {
+        const QDateTime c = hr.addSecs(3600LL * k);
+        if (activeAt(c)) return c;
+    }
+    return {};
+}
+
+QDateTime ProgramLogger::Config::slotEnd(const QDateTime &t) const
+{
+    QDateTime c(t.date(), QTime(t.time().hour(), 0));
+    for (int k = 0; k < 168 && activeAt(c); ++k) c = c.addSecs(3600);
+    return c;
+}
+
+std::array<bool, 168> ProgramLogger::Config::parseHours(const QString &s)
+{
+    std::array<bool, 168> h{};
+    for (int i = 0; i < 168 && i < s.size(); ++i) h[size_t(i)] = s.at(i) == QLatin1Char('1');
+    return h;
+}
+
+QString ProgramLogger::Config::hoursString(const std::array<bool, 168> &h)
+{
+    QString s(168, QLatin1Char('0'));
+    for (int i = 0; i < 168; ++i)
+        if (h[size_t(i)]) s[i] = QLatin1Char('1');
+    return s;
+}
+
+bool ProgramLogger::activeNow() const
+{
+    return cfg_.activeAt(eter::now());
 }
 
 bool ProgramLogger::running() const

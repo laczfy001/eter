@@ -25,6 +25,7 @@ public:
     void setMuted(int strip, bool on);
     void setOnAir(int strip, bool on);
     void resetAll();
+    void setStripHidden(int strip, bool hidden);       // két lejátszónál a C csatorna nem látszik
     static double posOf(double db);                   // 0..1 (alulról); kMinDb alatt 0
     static double dbOfPos(double p);                                  // minden csatorna 0 dB, némítás nélkül
     QString debugText() const;                        // fejlesztéshez
@@ -32,8 +33,11 @@ public:
     // Némítás előtt megkérdezhető (pl. az adásban lévő lejátszónál); igaz: mehet.
     std::function<bool(int strip)> confirmMute;
 
-    QSize sizeHint() const override { return {240, 150}; }
-    QSize minimumSizeHint() const override { return {180, 120}; }
+    QSize sizeHint() const override { return compact_ ? QSize(120, 60) : QSize(240, 150); }
+    QSize minimumSizeHint() const override { return compact_ ? QSize(90, 44) : QSize(180, 120); }
+    // Tömör nézet (letisztult főablak): csak a jelszintek kis oszlopokban, a csatornák betűjelével; faderek nélkül.
+    void setCompact(bool on);
+    bool compact() const { return compact_; }
 
 signals:
     void changed();                                   // fader vagy némítás változott
@@ -57,6 +61,11 @@ private:
         int holdTicks = 0;
     };
     std::array<S, Count> strips_;
+    std::array<bool, Count> hidden_{};
+    bool compact_ = false;
+    void paintCompact(QPainter &p);
+    int shownCount() const;
+    int slotOf(int strip) const;                      // a látható csatornák közti hely
     int drag_ = -1;
     double dragOffset_ = 0;
 

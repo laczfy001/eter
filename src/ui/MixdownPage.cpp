@@ -794,7 +794,14 @@ void MixdownPage::requestWave(const Item &item)
     threads_.emplace_back([self, path, bins, cancel] {
         std::vector<float> peaks, env;
         int64_t total = 0;
-        if (!eter::scanPeaks(path.toStdString(), bins, peaks, total, *cancel, &env) || cancel->load()) return;
+        if (!eter::scanPeaks(path.toStdString(), bins, peaks, total, *cancel, &env) || cancel->load()) {
+            // Sikertelen beolvasás: a bejegyzés kikerül, így később újra próbálja.
+            if (!cancel->load())
+                QMetaObject::invokeMethod(qApp, [self, path] {
+                    if (self && !self->waves_.value(path).ready) self->waves_.remove(path);
+                }, Qt::QueuedConnection);
+            return;
+        }
         Wave w;
         w.peaks = QVector<float>(peaks.begin(), peaks.end());
         w.durMs = total * 1000 / kRate;
@@ -1486,7 +1493,7 @@ void MixdownPage::refreshLibrary()
     lib_->clear();
     int n = 0;
     for (const Item &it : db_->items()) {
-        if (cat && it.categoryId != libCat_->currentData().toInt()) continue;
+        if (cat && !it.inCategory(libCat_->currentData().toInt())) continue;
         if (!q.isEmpty() && !it.title.contains(q, Qt::CaseInsensitive) && !it.artist.contains(q, Qt::CaseInsensitive)) continue;
         auto *li = new QListWidgetItem(QStringLiteral("%1\n%2 · %3").arg(it.title, it.artist.isEmpty() ? it.categoryName : it.artist,
                                                                         mmss(it.durationMs)));

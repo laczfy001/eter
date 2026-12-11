@@ -39,8 +39,7 @@ static QColor mix(const QColor &a, const QColor &b, double t)
 
 static QColor textOn(const QColor &bg)
 {
-    const double lum = (0.299 * bg.red() + 0.587 * bg.green() + 0.114 * bg.blue()) / 255.0;
-    return lum > 0.55 ? theme::c("#101215") : theme::c("#ffffff");
+    return theme::onColor(bg);
 }
 
 static const theme::ColorRef kPanel{"#1b1e24"};
@@ -421,29 +420,43 @@ void CartwallPanel::reloadCarts()
 
 // A gombok elhelyezése olvasási sorrendben a szabad helyekre; a nagyobb gomb annyi helyet foglal, amennyi szabad
 // (a rács szélén vagy egy foglalt helynél kisebb lesz). Ami már nem fér el, rejtve marad (a gombja megmarad).
+// A gombok helye a rácsban: sorban kitöltve, a dupla széles / magas gomb ha elfér; ami nem fér el, nem látszik.
+QVector<CartwallPanel::Place> CartwallPanel::placement(const QVector<Cart> &cartsBySlot, int cols, int rows)
+{
+    QVector<Place> out(kSlots);
+    cols = std::clamp(cols, 1, int(kMaxColumns));
+    rows = std::clamp(rows, 1, int(kMaxRows));
+    QVector<bool> used(cols * rows, false);
+    auto free = [&](int r, int c) { return r < rows && c < cols && !used[r * cols + c]; };
+    int cursor = 0;
+    for (int i = 0; i < kSlots; ++i) {
+        while (cursor < used.size() && used[cursor]) ++cursor;
+        if (cursor >= used.size()) break;
+        const int r = cursor / cols, c = cursor % cols;
+        const bool has = i < cartsBySlot.size() && cartsBySlot[i].slot >= 0;
+        int w = has ? cartsBySlot[i].spanW : 1, h = has ? cartsBySlot[i].spanH : 1;
+        if (w > 1 && !free(r, c + 1)) w = 1;
+        if (h > 1 && !(free(r + 1, c) && (w == 1 || free(r + 1, c + 1)))) h = 1;
+        for (int dy = 0; dy < h; ++dy)
+            for (int dx = 0; dx < w; ++dx) used[(r + dy) * cols + c + dx] = true;
+        out[i] = {true, r, c, w, h};
+    }
+    return out;
+}
+
 void CartwallPanel::layoutGrid()
 {
     while (grid_->count() > 0) delete grid_->takeAt(0);
     for (int c = 0; c < kMaxColumns; ++c) grid_->setColumnStretch(c, c < cols_ ? 1 : 0);
     for (int r = 0; r < kMaxRows; ++r) grid_->setRowStretch(r, r < rows_ ? 1 : 0);
-    QVector<bool> used(cols_ * rows_, false);
-    auto free = [&](int r, int c) { return r < rows_ && c < cols_ && !used[r * cols_ + c]; };
-    int cursor = 0;
+    const QVector<Place> pl = placement(carts_, cols_, rows_);
     for (int i = 0; i < kSlots; ++i) {
-        while (cursor < used.size() && used[cursor]) ++cursor;
-        if (cursor >= used.size()) {
-            placed_[i] = false;
+        placed_[i] = pl[i].placed;
+        if (!pl[i].placed) {
             buttons_[i]->hide();
             continue;
         }
-        const int r = cursor / cols_, c = cursor % cols_;
-        int w = carts_[i].slot >= 0 ? carts_[i].spanW : 1, h = carts_[i].slot >= 0 ? carts_[i].spanH : 1;
-        if (w > 1 && !free(r, c + 1)) w = 1;
-        if (h > 1 && !(free(r + 1, c) && (w == 1 || free(r + 1, c + 1)))) h = 1;
-        for (int dy = 0; dy < h; ++dy)
-            for (int dx = 0; dx < w; ++dx) used[(r + dy) * cols_ + c + dx] = true;
-        grid_->addWidget(buttons_[i], r, c, h, w);
-        placed_[i] = true;
+        grid_->addWidget(buttons_[i], pl[i].row, pl[i].col, pl[i].h, pl[i].w);
         buttons_[i]->show();
     }
     grid_->activate();

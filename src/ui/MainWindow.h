@@ -130,6 +130,12 @@ public:
     bool dockingEnabled() const { return docking_; }
     static bool dockingSetting();
     bool layoutLocked() const { return layoutLocked_; }
+    // Letisztult főablak (Elrendezés menü, Beállítások → Megjelenés): a menüsor a ☰ gomb alatt, a fejléc egy sor,
+    // az Átmenetek és az Üzemmód az Adásvezérlésben, tömör keverő, zárolva címsor nélküli panelek, jobb szélső sáv a
+    // Számkérések, Jegyzetek és Infó panelhez. Kikapcsolva a klasszikus főablak.
+    void setCleanUi(bool on, bool fromUser = true);   // fromUser: zárolás és méretek az alaphoz (induláskor nem)
+    bool cleanUi() const { return cleanUi_; }
+    static bool cleanUiSetting();
     QDockWidget *dock(const QString &key) const { return docks_.value(key); }
     // Fejlesztői tesztekhez: a playlist újratöltése az adatbázisból, és ürítése kérdés nélkül.
     void reloadPlaylistForTest() { syncRowsFromDb(); reconcile(); refreshTable(); }
@@ -150,6 +156,11 @@ public:
         return out;
     }
     int requestIndexForTest(int itemId, bool *moved) const { return requestInsertIndex(db_->item(itemId), moved); }
+    int rowIdForTest(int index) const { return index >= 0 && index < rows_.size() ? rows_[index].id : -1; }
+    void toggleStopAfterForTest(int rowId) { toggleStopAfter(rowId); }
+    bool stopAfterForTest(int rowId) const { return stopAfter_.contains(rowId); }
+    void setPlaylistViewForTest(int view) { setPlaylistView(view); }
+    void toggleMiniForTest(int rowId) { toggleMini(rowId); }
     QString startTimesForTest() const { return startText_.mid(0, 9).join(' '); }
     QString playersForTest();
     void reconcileForTest() { reconcile(); }
@@ -288,6 +299,11 @@ private:
     qint64 deadSince_ = 0;
     bool autoMixApplies(const Row *from, const Row *to) const;   // automatikus mix érvényes erre a párra
     QSet<int> mixOff_;                    // ezekből a sorokból a mentett mix most nem érvényes (automatikus mix)
+    QSet<int> stopAfter_;                 // „Megállás ez után”: ezek után a következő elem nem indul magától
+    bool holdAfter(int player) const;     // a lejátszó szóló eleme után megáll a lejátszás
+    void toggleStopAfter(int rowId);
+    void saveStopAfter();
+    bool canStopAfter(int index) const;
     void updateMixPairs();
     void onMixSaved(const QVector<int> &itemIds);
 
@@ -328,6 +344,20 @@ private:
     QWidget *ctlPanel_ = nullptr, *clockPanel_ = nullptr, *mixerPanel_ = nullptr;
     class QMenu *windowsMenu_ = nullptr;
     QToolButton *layoutBtn_ = nullptr;
+    bool cleanUi_ = false;
+    QToolButton *burgerBtn_ = nullptr, *cleanLayoutBtn_ = nullptr, *cleanPresenterBtn_ = nullptr, *gearBtn_ = nullptr;
+    QToolButton *mixerToggle_ = nullptr;
+    class QLabel *brandLabel_ = nullptr, *mixLabel_ = nullptr, *modeLabel_ = nullptr;
+    class QBoxLayout *switchesLayout_ = nullptr, *mixSwLayout_ = nullptr, *modeSwLayout_ = nullptr;
+    class QHBoxLayout *tabsLayout_ = nullptr;
+    class QVBoxLayout *ctlLayout_ = nullptr;
+    QWidget *switchesBox_ = nullptr;
+    class QToolBar *rail_ = nullptr;
+    QPushButton *plDel_ = nullptr, *plClear_ = nullptr, *plMore_ = nullptr;
+    QList<class QShortcut *> altShortcuts_;
+    void buildBurgerMenu(class QMenu *m);
+    void updateDbStatus();
+    void placeSwitches();
     QWidget *buildPflBar();
 
     void startAudio();
@@ -396,6 +426,16 @@ private:
     qint64 pinnedAt_ = 0;
     void updatePlayerView();
     QPushButton *toPlayer_[kPlayers] = {nullptr, nullptr, nullptr};
+    int activePlayers_ = kPlayers;
+    class PresenterView *presenter_ = nullptr;
+    QAction *presenterAction_ = nullptr;
+    // Testreszabható gyorsbillentyűk (Shortcuts.h): a műveletek, amelyekre a beállított billentyű kerül.
+    QAction *emergencyAction_ = nullptr;
+    QHash<QString, QPointer<QAction>> scActions_;   // a menük újraépülhetnek: a törölt művelet kimarad
+    void bindShortcut(const QString &id, QAction *a);
+    void setupControlShortcuts();   // A/B/C indítás, kiúsztatás, cartwall gombok (menüpont nélküli műveletek)
+    QList<QPointer<QDockWidget>> presenterHiddenDocks_;   // a nézet idejére elrejtett lebegő panelek
+    bool askPresenterPin();
     bool autoMix_ = true;
     eter::SmartMixSettings smart_;
     mutable MixSettingsCache mixCache_;   // kategóriánként a mix sablon szerinti beállítások
@@ -543,6 +583,11 @@ private:
     void updateMini();
     void placeMini();                                      // a mini szerkesztő a lenyitott sor helyére
     QSet<int> customFrom_, vtFrom_;       // azok a sorok, amelyekből egyedi mix (illetve voice track) visz a következőbe
+    QHash<int, int> customPairs_;         // kézzel beállított átmenetek: a bejövő sor → a kimenő sor
+    // Asszisztált módban a kézzel beállított átmenet (Mix editor, mini mix editor) a mix pontnál magától indítja a
+    // következő elemet (Beállítások → Automatikus mix; alapból ki). A többi elem továbbra is a műsorvezetőre vár.
+    bool assistAutoTrans_ = false;
+    bool assistAutoGo(int fromRowId) const { return assistAutoTrans_ && mode_ != Auto && customFrom_.contains(fromRowId); }
 public:
     void paintPlaylistRow(QPainter *p, const QStyleOptionViewItem &opt, int v) const;
     void paintPlaylistRowAt(QPainter *p, const QStyleOptionViewItem &opt, int v) const;   // a fenti, már méretezett rajzolása
@@ -708,6 +753,7 @@ private:
 public:
     void configureLogger();                            // a beállítások szerint indítja vagy leállítja
     QString loggerStatus() const;
+    static QString loggerWhen(const QDateTime &t);
     ProgramLogger *logger() const { return logger_.get(); }
     void configureTalk();                                // a beszédfelvétel beállításainak (talk/…) betöltése
     QString talkStatus() const;
@@ -726,6 +772,21 @@ public:
     void toggleInfoWindow();
     class MidiControl *midiControl() const { return midi_; }
     PlayerWidget *playerWidget(int i) const { return i >= 0 && i < kPlayers ? players_[i] : nullptr; }   // fejlesztéshez
+    // A használt lejátszók száma (2: A, B; 3: A, B, C). Gépenkénti beállítás (players/count), alapból 3.
+    // Két lejátszónál a C nem kap elemet, és eltűnik a felületről, amint elhallgatott.
+    int playerCount() const { return activePlayers_; }
+    void setPlayerCount(int n);
+    bool playerUsable(int i) const { return i >= 0 && i < activePlayers_; }
+    // Első beállítás varázsló (FirstStartWizard): új telepítéskor magától, különben az Eszközök menüből.
+    void openFirstStartWizard();
+    void maybeRunFirstStartWizard();
+    void afterFirstStartWizard(const QStringList &folders, bool openStream);
+    // Műsorvezetői nézet (PresenterView): F11, Ablakok menü, a menüsor jobb oldali gombja.
+    void setPresenterMode(bool on);
+    bool presenterMode() const;
+    struct PresenterState presenterState();
+    void reloadPresenterSettings();
+    class PresenterView *presenterView() const { return presenter_; }
     InfoWindow *infoWindow(bool create = true);
     void refreshPlayersArtistInfo();     // a lejátszók előadói adatai újra (be- vagy kikapcsolás után)
     // A program indulásakor: ha importálásra váró fájl van, az lép az adatbázis helyére. Üres: rendben (vagy nem volt).
@@ -750,6 +811,8 @@ public:
     void setMic(bool on, const QString &reason = QString());
     void toggleMic() { setMic(!micOn_); }
     void reloadMicSettings();
+    void applyShortcuts();   // a beállított billentyűk a műveletekre (a Gyorsbillentyűk oldal változásakor is)
+    void runControl(const QString &id);   // MIDI-gomb vagy gyorsbillentyű: next, play_a, fade_b, cart_3…
     void openRequestsDialog();
     void approveRequest(int requestId);            // web_requests.id
     void rejectRequest(int requestId);

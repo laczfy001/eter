@@ -62,6 +62,8 @@ public:
     explicit LibraryModel(Database *db, QObject *parent = nullptr);
     void reload();
     void setFilter(int categoryId, const QString &text);
+    // Több kategória együtt (a fa egy típus-csomópontja: a típus minden kategóriája); üres halmaz: minden kategória.
+    void setFilter(const QSet<int> &categoryIds, const QString &text);
     const Item *itemAt(int row) const;
     int totalCount() const;                  // a nézetbe tartozó elemek (bekapcsolt, ill. kikapcsolt) száma
     void refreshItem(int itemId);            // egy elem adatai újra a db-ből (háttérelemzés), helyben
@@ -77,6 +79,9 @@ public:
     QString smart() const { return smart_; }
     bool smartMatch(const QString &key, const Item &it) const;
     int smartCount(const QString &key) const;
+    bool duplicatesKnown() const { return !dupDirty_; }
+    // Minden beépített szűrő száma egy menetben, gyorsítótárazva (−1: nem ismert, például a hiányzó fájl ellenőrzés előtt).
+    QHash<QString, int> smartCounts() const;   // a duplikátumok száma olcsón megvan (a fa csak ekkor írja ki)
     void setMissing(const QSet<int> &ids, bool known);
     bool missingKnown() const { return missingKnown_; }
     const QVector<Item> &allItems() const { return all_; }
@@ -96,19 +101,27 @@ private:
     // gyors egymás utáni szűrő-/rendezésváltások csak az utolsó állapotot rendezik. A szöveges oszlopok rendezési
     // kulcsai (QCollatorSortKey) elemenként egyszer készülnek; ezek összevetése gyors (nagy hangtárnál a lényeg).
     void ensureSorted() const;
+    // Egy elem változása után a sorrend frissítése (a kijelölés és az aktuális sor az elemmel együtt mozog).
+    void resortRows();
+    bool sortUsesPlayInfo() const;
+    bool sortKeyChanged(const Item &a, const Item &b) const;   // a változás érinti-e a mostani rendezést   // a rendezés a lejátszás idejétől függ (Utoljára szólt oszlop)
     const QVector<QCollatorSortKey> &keysFor(int field) const;   // 0 cím, 1 előadó, 2 kategória, 3 műfaj
     Database *db_;
     QVector<Item> all_;
+    QHash<int, QString> catNames_;   // a további kategóriák nevei (súgó)
     mutable QVector<int> rows_;      // indexek az all_ tömbbe
     mutable bool sortDirty_ = false;
     mutable QCollator collator_;
     mutable QVector<QCollatorSortKey> keys_[4];
-    int categoryId_ = 0;
+    QSet<int> categoryIds_;
     QString text_;
     QString smart_;
     QSet<int> missing_, dupIds_;
     bool missingKnown_ = false;
     bool dupDirty_ = true;
+    quint64 rev_ = 0;                   // a hangtár (vagy a nézet) minden változásakor nő
+    mutable quint64 countsRev_ = quint64(-1);
+    mutable QHash<QString, int> counts_;
     bool disabledView_ = false;
     void computeDuplicates();
     int sortColumn_ = 1;
@@ -154,6 +167,7 @@ signals:
 
 protected:
     bool eventFilter(QObject *, QEvent *) override;
+    void resizeEvent(QResizeEvent *) override;
 
 public:
     void trimSilence(const QVector<int> &ids);   // csend levágása a kijelölt elemeken (háttérben)
@@ -185,15 +199,44 @@ private:
     QPushButton *bulkIntro_ = nullptr;
     class FileCheck *fileCheck_ = nullptr;
     int missingProgress_ = -1;           // a hiányzó fájlok keresése: hány %-nál tart (−1: nem fut)
+    // A kategóriafa (LibraryTree.cpp): balra típusok → kategóriák elemszámmal, a karbantartó szűrők, a mentett
+    // keresések és a kikapcsolt elemek. Keskeny panelen (vagy ha elrejtették) a fejléc gombja alól nyílik le.
+    class LibraryTree *tree_ = nullptr;
+    class QSplitter *split_ = nullptr;
+    class QToolButton *treeBtn_ = nullptr, *crumbBtn_ = nullptr;
+    QFrame *treePopup_ = nullptr;
+    QTimer *treeTimer_ = nullptr;
+    QVector<Category> cats_;             // a hangtár kategóriái (a playlist típusúak nélkül)
+    int selCat_ = 0;                     // a fában kijelölt kategória (0: nincs)
+    QString selKind_;                    // a fában kijelölt típus (üres: nincs)
+    bool treeWanted_ = true, narrow_ = false, treeRebuilding_ = false;
+    QList<int> splitSizes_;
+    QWidget *buildTree(QWidget *right);  // a fa és a jobb oldal közös elválasztóval
+    void reloadTree();                   // számok, mentett keresések; a kijelölés és a kinyitott ágak megmaradnak
+    void scheduleTreeReload();
+    void treeNodeActivated(class QTreeWidgetItem *node);
+    void treeContextMenu(const QPoint &pos);
+    void selectTreeNode();               // a fa kijelölése a mostani szűrő szerint (szűrés nélkül)
+    void updateTreeVisibility();
+    void updateCrumb();
+    void showTreePopup();
+    void saveTreeOpen();
+    QSet<int> filterCategories() const;
+    QString filterName() const;          // „Zene › Pop”
+    void applySaved(const class QJsonObject &o);
+    void dropOnCategory(const QVector<int> &ids, int categoryId, bool move);
+    void newCategory(const QString &kind);
 public:
     void openDuplicates();
+    void selectCategoryNode(int categoryId, const QString &kind = {});   // fejlesztői ellenőrzéshez is
+    void dropForTest(const QVector<int> &ids, int categoryId, bool move) { dropOnCategory(ids, categoryId, move); }
+    class QTreeWidget *treeWidget() const;
     void setSmartFilter(const QString &key) { applySmart(key); }   // fejlesztői ellenőrzéshez is
 private:
 
     Database *db_;
     LibraryModel *model_;
     QTableView *view_;
-    QComboBox *category_;
     QLineEdit *search_;
     QLabel *empty_;
     QVBoxLayout *layout_;
