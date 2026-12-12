@@ -17,6 +17,8 @@ Q_GUI_EXPORT bool qt_sendShortcutOverrideEvent(QObject *o, ulong timestamp, int 
 #include "ui/CommandPalette.h"
 #include "ui/SettingsTransfer.h"
 #include "audio/TalkRecorder.h"
+#include "ui/StudioClock.h"
+#include <QHBoxLayout>
 #include "net/RemoteControl.h"
 #include <sodium.h>
 #include <QCryptographicHash>
@@ -2195,6 +2197,70 @@ int main(int argc, char **argv)
         }
         return 0;
     }
+    if (qEnvironmentVariableIsSet("ETER_CLOCK_SHOT")) {
+        // Fejlesztéshez: a stúdióóra képe (több méretben, sötét és világos sémán).
+        QTimer::singleShot(500, &window, [] {
+            const QString base = qEnvironmentVariable("ETER_CLOCK_SHOT");
+            for (const QString &id : {QStringLiteral("builtin:eter"), QStringLiteral("builtin:light"), QStringLiteral("builtin:contrast")}) {
+                const theme::Scheme sc = theme::scheme(id);
+                theme::setCurrentColors(sc.colors, sc.id);
+                QWidget host;
+                host.setStyleSheet(QStringLiteral("QWidget { background: %1; }").arg(theme::c("#1b1e24").name()));
+                auto *l = new QHBoxLayout(&host);
+                for (int sz : {300, 160}) {
+                    auto *c = new StudioClock;
+                    c->setFixedSize(sz, sz);
+                    c->setTime(QTime(22, 30, 48));
+                    l->addWidget(c);
+                }
+                host.resize(520, 330);
+                host.show();
+                QApplication::processEvents();
+                host.grab().save(base + "-" + id.mid(8) + ".png");
+            }
+            QApplication::exit(0);
+        });
+    }
+    if (qEnvironmentVariableIsSet("ETER_PLAYMAP_TEST")) {
+        // Fejlesztéshez: elemfajta → lejátszó hozzárendelés és a lejátszott elemek automatikus eltűnése (a fájlok: 5 mp-es wavok).
+        const int mcat = db.addCategory(QStringLiteral("Zene"), "music", "#5cb0ff");
+        const int jcat = db.addCategory(QStringLiteral("Jingle"), "jingle", "#f5a524");
+        QVector<int> ids;
+        int n = 0;
+        for (const QString &f : parser.positionalArguments()) {
+            eter::Decoder dec;
+            if (!dec.open(f.toStdString())) continue;
+            Item it;
+            const bool jingle = (n % 2) == 1;
+            it.categoryId = jingle ? jcat : mcat;
+            it.kind = jingle ? QStringLiteral("jingle") : QStringLiteral("music");
+            it.path = QFileInfo(f).absoluteFilePath();
+            it.title = QStringLiteral("%1-%2").arg(jingle ? "J" : "M").arg(n++);
+            it.durationMs = dec.durationFrames() * 1000 / eter::kRate;
+            ids << db.addItem(it);
+        }
+        db.notifyItemsChanged();
+        db.setSetting("player_map", "1");
+        db.setSetting("player_map_music", "1");
+        db.setSetting("player_map_jingle", "0");
+        if (qEnvironmentVariableIsSet("ETER_PLAYMAP_REMOVE")) {
+            db.setSetting("remove_played", "1");
+            db.setSetting("keep_played", "0");
+        }
+        window.reloadMixSettings();
+        window.appendItems(ids);
+        QTimer::singleShot(500, &window, [&window] {
+            for (int i = 0; i < window.rowCountForTest(); ++i)
+                std::printf("sor %d: lejátszó %d, állapot %d\n", i, window.rowPlayerForTest(i), window.rowStateForTest(i));
+        });
+        window.setMode(MainWindow::Auto);
+        QTimer::singleShot(9000, &window, [&window] {
+            std::printf("9 mp után: %d sor\n", window.rowCountForTest());
+            for (int i = 0; i < window.rowCountForTest(); ++i)
+                std::printf("sor %d: lejátszó %d, állapot %d\n", i, window.rowPlayerForTest(i), window.rowStateForTest(i));
+            QApplication::exit(0);
+        });
+    }
     if (qEnvironmentVariableIsSet("ETER_STOPAFTER_TEST")) {
         auto QTest_wait = [](int ms) { QElapsedTimer t; t.start(); while (t.elapsed() < ms) QApplication::processEvents(QEventLoop::AllEvents, 10); };
         // Fejlesztéshez: „Megállás ez után” (stop jel a playlist sorain) automata módban, a crossfade jel, képek.
@@ -3463,7 +3529,7 @@ int main(int argc, char **argv)
         // Fejlesztéshez: a Beállítások ablak egy lapja képként (ETER_SHOT_TAB: a lap neve).
         QTimer::singleShot(3000, &window, [&window] {
             auto *dlg = new SettingsDialog(&window);
-            dlg->resize(1080, 720);
+            dlg->resize(1080, qEnvironmentVariableIntValue("ETER_SHOT_H") > 0 ? qEnvironmentVariableIntValue("ETER_SHOT_H") : 720);
             dlg->show();
             dlg->showPage(qEnvironmentVariable("ETER_SHOT_TAB", TR("Általános és hang")));
             QTimer::singleShot(800, dlg, [dlg] {
@@ -4126,13 +4192,13 @@ int main(int argc, char **argv)
         c.folder = dir;
         TalkRecorder rec;
         rec.configure(c);
-        auto feedSecs = [&](double secs, bool tone, bool gate) {
+        auto feedSecs = [&](double secs, bool tone, bool gate, bool startNow = false) {
             const int chunk = eter::kRate / 10;
             for (int n = 0; n < int(secs * 10); ++n) {
                 std::vector<float> b(size_t(chunk) * 2, 0.0f);
                 if (tone)
                     for (int i = 0; i < chunk; ++i) b[size_t(i) * 2] = b[size_t(i) * 2 + 1] = 0.2f * std::sin(float(i) * 0.05f);
-                rec.feed(b.data(), chunk, gate);
+                rec.feed(b.data(), chunk, gate, startNow && n == 0);
             }
         };
         feedSecs(2, false, true);      // csend: nem indul
@@ -4145,6 +4211,10 @@ int main(int argc, char **argv)
         feedSecs(4, true, true);       // #2: 4 mp, majd a feltétel megszűnik
         feedSecs(2, true, false);      // 1,5 mp után lezár
         feedSecs(1, false, false);
+        feedSecs(1, false, true, true);   // F8: csendben is indul (a mikrofon bekapcsolása)
+        feedSecs(3, true, true);          // majd beszéd: #3, egy fájlban a csenddel
+        feedSecs(6, false, true);
+        std::printf("felvételek: %d\n", rec.segmentsToday());
         return 0;                      // a destruktor lezárja és kiírja a fájlokat
     }
     if (qEnvironmentVariableIsSet("ETER_AUTOSAVE_TEST")) {
@@ -5334,7 +5404,7 @@ int main(int argc, char **argv)
         QTimer::singleShot(qEnvironmentVariableIntValue("ETER_WATCH_STATE") * 1000, [] { QApplication::exit(0); });
     }
     const QStringList files = parser.positionalArguments();
-    if (!files.isEmpty() && !parser.isSet(uiTestOpt) && !parser.isSet(schedTestOpt) && !parser.isSet(mixTestOpt) && !parser.isSet(recTestOpt) && !parser.isSet(plTestOpt) && !parser.isSet(cartTestOpt) && !parser.isSet(editTestOpt) && !parser.isSet(eventTestOpt) && !parser.isSet(lookTestOpt) && !parser.isSet(nextTestOpt) && !parser.isSet(overlayTestOpt) && !parser.isSet(serveTestOpt) && !parser.isSet(countTestOpt) && !parser.isSet(clickTestOpt) && !parser.isSet(fileTestOpt) && !parser.isSet(fixTestOpt) && !parser.isSet(loggerTestOpt) && !parser.isSet(threeTestOpt) && !parser.isSet(dbTestOpt) && !parser.isSet(envTestOpt) && !parser.isSet(freshTestOpt) && !parser.isSet(fillTestOpt) && !qEnvironmentVariableIsSet("ETER_ANALYZE_WATCH") && !qEnvironmentVariableIsSet("ETER_FLOW_SHOT") && !qEnvironmentVariableIsSet("ETER_SMARTMIX_TEST") && !qEnvironmentVariableIsSet("ETER_MIXER_TEST") && !qEnvironmentVariableIsSet("ETER_MIXDOWN_TEST") && !qEnvironmentVariableIsSet("ETER_WEB_TEST") && !qEnvironmentVariableIsSet("ETER_CART_SHOT") && !qEnvironmentVariableIsSet("ETER_CARTGRID_TEST") && !qEnvironmentVariableIsSet("ETER_LIBTREE_TEST") && !qEnvironmentVariableIsSet("ETER_ITEMSHARE_TEST") && !qEnvironmentVariableIsSet("ETER_SHORTCUT_TEST") && !qEnvironmentVariableIsSet("ETER_STOPAFTER_TEST") && !qEnvironmentVariableIsSet("ETER_LOGSCHED_TEST") && !qEnvironmentVariableIsSet("ETER_CLEAN_TEST") && !qEnvironmentVariableIsSet("ETER_PRESENTER_SHOT") && !qEnvironmentVariableIsSet("ETER_LIBLOG_SHOT") && !qEnvironmentVariableIsSet("ETER_UI32_SHOT") && !qEnvironmentVariableIsSet("ETER_V033_SHOT") && !qEnvironmentVariableIsSet("ETER_THEME_SHOT") && !qEnvironmentVariableIsSet("ETER_SQL_TEST") && !qEnvironmentVariableIsSet("ETER_ADB_TEST") && !qEnvironmentVariableIsSet("ETER_INFO_TEST") && !qEnvironmentVariableIsSet("ETER_MIXPV_SHOT") && !qEnvironmentVariableIsSet("ETER_MIDI_TEST") && !qEnvironmentVariableIsSet("ETER_ELOG_TEST") && !qEnvironmentVariableIsSet("ETER_TPL_TEST") && !qEnvironmentVariableIsSet("ETER_STREAM_TEST") && !qEnvironmentVariableIsSet("ETER_ENC_TEST") && !qEnvironmentVariableIsSet("ETER_STREAMDLG_SHOT")) window.library()->importPaths(files);
+    if (!files.isEmpty() && !parser.isSet(uiTestOpt) && !parser.isSet(schedTestOpt) && !parser.isSet(mixTestOpt) && !parser.isSet(recTestOpt) && !parser.isSet(plTestOpt) && !parser.isSet(cartTestOpt) && !parser.isSet(editTestOpt) && !parser.isSet(eventTestOpt) && !parser.isSet(lookTestOpt) && !parser.isSet(nextTestOpt) && !parser.isSet(overlayTestOpt) && !parser.isSet(serveTestOpt) && !parser.isSet(countTestOpt) && !parser.isSet(clickTestOpt) && !parser.isSet(fileTestOpt) && !parser.isSet(fixTestOpt) && !parser.isSet(loggerTestOpt) && !parser.isSet(threeTestOpt) && !parser.isSet(dbTestOpt) && !parser.isSet(envTestOpt) && !parser.isSet(freshTestOpt) && !parser.isSet(fillTestOpt) && !qEnvironmentVariableIsSet("ETER_ANALYZE_WATCH") && !qEnvironmentVariableIsSet("ETER_FLOW_SHOT") && !qEnvironmentVariableIsSet("ETER_SMARTMIX_TEST") && !qEnvironmentVariableIsSet("ETER_MIXER_TEST") && !qEnvironmentVariableIsSet("ETER_MIXDOWN_TEST") && !qEnvironmentVariableIsSet("ETER_WEB_TEST") && !qEnvironmentVariableIsSet("ETER_CART_SHOT") && !qEnvironmentVariableIsSet("ETER_CARTGRID_TEST") && !qEnvironmentVariableIsSet("ETER_LIBTREE_TEST") && !qEnvironmentVariableIsSet("ETER_ITEMSHARE_TEST") && !qEnvironmentVariableIsSet("ETER_SHORTCUT_TEST") && !qEnvironmentVariableIsSet("ETER_STOPAFTER_TEST") && !qEnvironmentVariableIsSet("ETER_PLAYMAP_TEST") && !qEnvironmentVariableIsSet("ETER_LOGSCHED_TEST") && !qEnvironmentVariableIsSet("ETER_CLEAN_TEST") && !qEnvironmentVariableIsSet("ETER_PRESENTER_SHOT") && !qEnvironmentVariableIsSet("ETER_LIBLOG_SHOT") && !qEnvironmentVariableIsSet("ETER_UI32_SHOT") && !qEnvironmentVariableIsSet("ETER_V033_SHOT") && !qEnvironmentVariableIsSet("ETER_THEME_SHOT") && !qEnvironmentVariableIsSet("ETER_SQL_TEST") && !qEnvironmentVariableIsSet("ETER_ADB_TEST") && !qEnvironmentVariableIsSet("ETER_INFO_TEST") && !qEnvironmentVariableIsSet("ETER_MIXPV_SHOT") && !qEnvironmentVariableIsSet("ETER_MIDI_TEST") && !qEnvironmentVariableIsSet("ETER_ELOG_TEST") && !qEnvironmentVariableIsSet("ETER_TPL_TEST") && !qEnvironmentVariableIsSet("ETER_STREAM_TEST") && !qEnvironmentVariableIsSet("ETER_ENC_TEST") && !qEnvironmentVariableIsSet("ETER_STREAMDLG_SHOT")) window.library()->importPaths(files);
 
     if (parser.isSet(importTestOpt)) {
         // Az importáló ablak teljes útja: mappa, kategóriaválasztás, beolvasás.

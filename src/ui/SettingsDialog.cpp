@@ -25,6 +25,7 @@
 #include <QToolButton>
 #include <QPainter>
 #include <QColorDialog>
+#include <QFontDatabase>
 #include <QSpinBox>
 #include <QLineEdit>
 #include <QCheckBox>
@@ -38,6 +39,7 @@
 #include "core/LibraryAnalyzer.h"
 #include "core/SmartMixConfig.h"
 #include "db/Database.h"
+#include "Library.h"
 
 #include <QDesktopServices>
 #include <QDir>
@@ -146,6 +148,7 @@ SettingsDialog::SettingsDialog(MainWindow *main) : QDialog(main), main_(main)
             {QStringLiteral("en"), QStringLiteral("Restart the program to apply")},
             {QStringLiteral("de"), QStringLiteral("Zum Übernehmen das Programm neu starten")},
             {QStringLiteral("nl"), QStringLiteral("Start het programma opnieuw om toe te passen")},
+            {QStringLiteral("pt"), QStringLiteral("Reinicie o programa para aplicar")},
             {QStringLiteral("hu"), QStringLiteral("A váltáshoz indítsd újra a programot")}};
         const QString chosen = language->currentData().toString();
         langNote->setText(pending ? restart.value(chosen) + QStringLiteral(" · ") + restart.value(i18n::language()) : QString());
@@ -702,8 +705,8 @@ SettingsDialog::SettingsDialog(MainWindow *main) : QDialog(main), main_(main)
         auto *tcap = new QLabel(TR("BESZÉD AUTOMATIKUS FELVÉTELE"));
         tcap->setObjectName("caption");
         root->addWidget(tcap);
-        auto *tabout = new QLabel(TR("Az adás hangját (a mikrofonnal együtt) külön fájlokba menti, de csak amíg a kiválasztott feltétel "
-                                     "teljesül és tényleg hang van: a csendet nem rögzíti, a 2 másodpercnél rövidebb felvételt eldobja, "
+        auto *tabout = new QLabel(TR("Az adás hangját (vagy a mikrofon bemenetét) külön fájlokba menti, de csak amíg a kiválasztott feltétel "
+                                     "teljesül (leáll a lejátszás, és/vagy be van kapcsolva a mikrofon) és tényleg hang van: a csendet nem rögzíti, a 2 másodpercnél rövidebb felvételt eldobja, "
                                      "a 30 percnél hosszabbat kettévágja. Egy beszéd egy MP3 fájl („Beszed-…”)."));
         tabout->setObjectName("small");
         tabout->setWordWrap(true);
@@ -717,14 +720,39 @@ SettingsDialog::SettingsDialog(MainWindow *main) : QDialog(main), main_(main)
         tg->setHorizontalSpacing(10);
         tg->setVerticalSpacing(8);
         tg->setColumnStretch(1, 1);
-        auto *trig = new QComboBox;
-        trig->setObjectName("talkTrigger");
-        trig->addItem(TR("ha nem szól zene"), 0);
-        trig->addItem(TR("ha be van kapcsolva a mikrofon"), 1);
-        trig->addItem(TR("csak ha nem szól zene ÉS be van kapcsolva a mikrofon"), 2);
-        trig->setCurrentIndex(std::clamp(ts.value("talk/trigger", 0).toInt(), 0, 2));
-        tg->addWidget(new QLabel(TR("Mikor induljon")), 0, 0);
-        tg->addWidget(trig, 0, 1, Qt::AlignLeft);
+        const int oldTrig = std::clamp(ts.value("talk/trigger", 2).toInt(), 0, 2);   // új telepítésen mindkettő
+        auto *onStop = new QCheckBox(TR("ha leáll a lejátszás (egyik lejátszó sem szól)"));
+        onStop->setObjectName("talkOnStop");
+        onStop->setChecked(ts.value("talk/onStop", oldTrig != 1).toBool());
+        auto *onMic = new QCheckBox(TR("ha be van kapcsolva a mikrofon (F8, MIDI-gomb vagy a Mikrofon gomb)"));
+        onMic->setObjectName("talkOnMic");
+        onMic->setToolTip(TR("A mikrofon bekapcsolásakor a felvétel rögtön indul, akkor is, ha még nem szól semmi, és a mikrofon kikapcsolásáig tart, amíg hang van."));
+        onMic->setChecked(ts.value("talk/onMic", oldTrig != 0).toBool());
+        auto *when = new QVBoxLayout;
+        when->setSpacing(4);
+        when->addWidget(onStop);
+        when->addWidget(onMic);
+        tg->addWidget(new QLabel(TR("Mikor induljon")), 0, 0, Qt::AlignTop);
+        tg->addLayout(when, 0, 1, 1, 3);
+        auto *srcBox = new QComboBox;
+        srcBox->setObjectName("talkSource");
+        srcBox->addItem(TR("Az adás (a program kimenete, a mikrofonnal együtt)"), QString());
+        srcBox->addItem(TR("Bemenet: az alapértelmezett bemenet (például a mikrofon)"), QStringLiteral("in:"));
+        for (const eter::DeviceInfo &d : main_->engine()->captureDevices())
+            srcBox->addItem(TR("Bemenet: %1").arg(QString::fromStdString(d.name)), QStringLiteral("in:") + QString::fromStdString(d.name));
+        {
+            const QString cur = ts.value("talk/source").toString();
+            int si = srcBox->findData(cur);
+            if (si < 0) {
+                srcBox->addItem(TR("Bemenet: %1 (nem található)").arg(cur.mid(3)), cur);
+                si = srcBox->count() - 1;
+            }
+            srcBox->setCurrentIndex(si);
+        }
+        srcBox->setToolTip(TR("Miről rögzítsen. Bemenetről rögzítve csak a mikrofon hangja kerül a fájlba, a zene és a jingle nem. "
+                              "Ha ugyanezt a bemenetet a Stream oldal is használja, válaszd inkább az adást."));
+        tg->addWidget(new QLabel(TR("Miről rögzítsen")), 4, 0);
+        tg->addWidget(srcBox, 4, 1, 1, 3);
         auto *tfolder = new QLineEdit(ts.value("talk/folder").toString());
         tfolder->setPlaceholderText(TalkRecorder::defaultFolder());
         auto *tbrowse = new QPushButton(TR("Tallózás…"));
@@ -776,10 +804,13 @@ SettingsDialog::SettingsDialog(MainWindow *main) : QDialog(main), main_(main)
             QDir().mkpath(d);
             QDesktopServices::openUrl(QUrl::fromLocalFile(d));
         });
-        connect(tapply, &QPushButton::clicked, this, [this, ton, trig, tfolder, tkbps, tdays, tforever, tstatus] {
+        connect(tapply, &QPushButton::clicked, this, [this, ton, onStop, onMic, srcBox, tfolder, tkbps, tdays, tforever, tstatus] {
             QSettings s;
             s.setValue("talk/enabled", ton->isChecked());
-            s.setValue("talk/trigger", trig->currentData().toInt());
+            s.setValue("talk/onStop", onStop->isChecked());
+            s.setValue("talk/onMic", onMic->isChecked());
+            s.setValue("talk/source", srcBox->currentData().toString());
+            s.remove("talk/trigger");
             s.setValue("talk/folder", QDir::fromNativeSeparators(tfolder->text().trimmed()));
             s.setValue("talk/kbps", tkbps->currentData().toInt());
             s.setValue("talk/days", tforever->isChecked() ? 0 : tdays->value());
@@ -2306,6 +2337,275 @@ SettingsDialog::SettingsDialog(MainWindow *main) : QDialog(main), main_(main)
     addExternalPage(newPage(TR("Külső playlistek")));
     addWebhooksPage(newPage(TR("Webhookok")));
     addMicPage(newPage(TR("Mikrofon")));
+
+    root = newPage(TR("Playlist"));
+    {
+        Database *db = main_->database();
+        auto *cap = new QLabel(TR("LEJÁTSZOTT ELEMEK"));
+        cap->setObjectName("caption");
+        root->addWidget(cap);
+        auto *about = new QLabel(TR("Alapból az utolsó 30 lejátszott elem látszik a playlist tetején. Bekapcsolva a lejátszott elemek "
+                                    "magától eltűnnek a playlistből (a hangtárból nem), és csak a beállított számú marad látható."));
+        about->setObjectName("small");
+        about->setWordWrap(true);
+        root->addWidget(about);
+        auto *rem = new QCheckBox(TR("A lejátszott elemek automatikusan eltűnnek a playlistből"));
+        rem->setObjectName("removePlayed");
+        rem->setChecked(db->setting("remove_played", "0") == QLatin1String("1"));
+        root->addWidget(rem);
+        auto *keepRow = new QHBoxLayout;
+        auto *keep = new QSpinBox;
+        keep->setRange(0, 30);
+        keep->setSuffix(TR(" elem"));
+        keep->setValue(std::clamp(db->setting("keep_played", "0").toInt(), 0, 30));
+        keep->setEnabled(rem->isChecked());
+        keepRow->addWidget(new QLabel(TR("Ennyi lejátszott elem maradjon látható")));
+        keepRow->addWidget(keep);
+        keepRow->addStretch(1);
+        root->addLayout(keepRow);
+        connect(rem, &QCheckBox::toggled, this, [=, this](bool on) {
+            keep->setEnabled(on);
+            db->setSetting("remove_played", on ? "1" : "0");
+            main_->reloadMixSettings();
+        });
+        connect(keep, &QSpinBox::valueChanged, this, [=, this](int v) {
+            db->setSetting("keep_played", QString::number(v));
+            main_->reloadMixSettings();
+        });
+
+        root->addSpacing(14);
+        auto *cap2 = new QLabel(TR("ELEMEK LEJÁTSZÓRA OSZTÁSA"));
+        cap2->setObjectName("caption");
+        root->addWidget(cap2);
+        auto *about2 = new QLabel(TR("Alapból a lejátszók körben követik egymást (A → B → C). Bekapcsolva megadhatod, hogy egy elemfajta "
+                                     "melyik lejátszóra kerüljön, például a zene a B-re, a jingle az A-ra. Ha a kijelölt lejátszó éppen foglalt, "
+                                     "az elem a következő szabad lejátszóra kerül, így semmi nem akad meg."));
+        about2->setObjectName("small");
+        about2->setWordWrap(true);
+        root->addWidget(about2);
+        auto *mapOn = new QCheckBox(TR("Elemfajta szerinti lejátszó használata"));
+        mapOn->setObjectName("playerMapOn");
+        mapOn->setChecked(db->setting("player_map", "0") == QLatin1String("1"));
+        root->addWidget(mapOn);
+        auto *grid = new QGridLayout;
+        grid->setHorizontalSpacing(10);
+        grid->setVerticalSpacing(6);
+        grid->setColumnStretch(2, 1);
+        QList<QComboBox *> combos;
+        int gr = 0;
+        for (const QString &k : kindKeys()) {
+            auto *cb = new QComboBox;
+            cb->setObjectName(QStringLiteral("playerMap_") + k);
+            cb->addItem(TR("Automatikus (körben)"), -1);
+            for (int p = 0; p < main_->playerCount(); ++p) cb->addItem(TR("%1 lejátszó").arg(QChar('A' + p)), p);
+            const int cur = db->setting(QStringLiteral("player_map_") + k, "-1").toInt();
+            const int ix = cb->findData(cur);
+            cb->setCurrentIndex(ix < 0 ? 0 : ix);
+            cb->setEnabled(mapOn->isChecked());
+            grid->addWidget(new QLabel(kindLabel(k)), gr, 0);
+            grid->addWidget(cb, gr, 1);
+            combos << cb;
+            connect(cb, &QComboBox::activated, this, [=, this] {
+                db->setSetting(QStringLiteral("player_map_") + k, QString::number(cb->currentData().toInt()));
+                main_->reloadMixSettings();
+            });
+            ++gr;
+        }
+        root->addLayout(grid);
+        connect(mapOn, &QCheckBox::toggled, this, [=, this](bool on) {
+            for (QComboBox *c : combos) c->setEnabled(on);
+            db->setSetting("player_map", on ? "1" : "0");
+            main_->reloadMixSettings();
+        });
+        root->addStretch(1);
+    }
+
+    root = newPage(TR("Óra"));
+    {
+        // Az Óra panel kinézete: digitális (elemenként testreszabható) vagy stúdióóra. A változás azonnal látszik.
+        auto *cap = new QLabel(TR("AZ ÓRA KINÉZETE"));
+        cap->setObjectName("caption");
+        root->addWidget(cap);
+        auto *styleRow = new QHBoxLayout;
+        auto *sw = new QWidget;
+        sw->setObjectName("viewSwitch");
+        sw->setAttribute(Qt::WA_StyledBackground);
+        auto *swl = new QHBoxLayout(sw);
+        swl->setContentsMargins(2, 2, 2, 2);
+        swl->setSpacing(2);
+        auto *bDig = new QPushButton(TR("Digitális"));
+        auto *bStu = new QPushButton(TR("Stúdióóra"));
+        for (auto *b : {bDig, bStu}) {
+            b->setCheckable(true);
+            b->setAutoExclusive(true);
+            b->setMinimumSize(100, 26);
+            b->setFocusPolicy(Qt::NoFocus);
+            swl->addWidget(b);
+        }
+        QSettings cs;
+        const bool studioOn = cs.value("clock/style", "digital").toString() == QLatin1String("studio");
+        (studioOn ? bStu : bDig)->setChecked(true);
+        styleRow->addWidget(sw);
+        styleRow->addStretch(1);
+        root->addLayout(styleRow);
+        connect(bDig, &QPushButton::clicked, this, [this] { QSettings().setValue("clock/style", "digital"); main_->applyClockStyle(); });
+        connect(bStu, &QPushButton::clicked, this, [this] { QSettings().setValue("clock/style", "studio"); main_->applyClockStyle(); });
+
+        // Színválasztó gomb: a „Témából” azt jelenti, hogy a szín a kiválasztott színsémából jön.
+        auto colorPick = [this](const QString &key, const QString &title) {
+            auto *w = new QWidget;
+            auto *l = new QHBoxLayout(w);
+            l->setContentsMargins(0, 0, 0, 0);
+            l->setSpacing(4);
+            auto *b = new QPushButton;
+            auto *x = new QPushButton(QStringLiteral("×"));
+            x->setToolTip(TR("Vissza a színsémából jövő színre"));
+            x->setFixedWidth(30);
+            x->setStyleSheet(QStringLiteral("QPushButton { padding: 4px 0; }"));
+            w->setMaximumWidth(190);
+            auto refresh = [key, b] {
+                const QColor c(QSettings().value(key).toString());
+                if (c.isValid()) {
+                    QPixmap pm(14, 14);
+                    pm.fill(c);
+                    b->setIcon(QIcon(pm));
+                    b->setText(c.name());
+                } else {
+                    b->setIcon(QIcon());
+                    b->setText(TR("Témából"));
+                }
+            };
+            refresh();
+            connect(b, &QPushButton::clicked, this, [=, this] {
+                const QColor cur(QSettings().value(key).toString());
+                const QColor c = pickCustomColor(this, cur.isValid() ? cur : QColor(QStringLiteral("#f5a524")), title);
+                if (!c.isValid()) return;
+                QSettings().setValue(key, c.name());
+                refresh();
+                main_->applyClockStyle();
+            });
+            connect(x, &QPushButton::clicked, this, [=, this] {
+                QSettings().remove(key);
+                refresh();
+                main_->applyClockStyle();
+            });
+            l->addWidget(b, 1);
+            l->addWidget(x);
+            return w;
+        };
+
+        auto *card = new QLabel(TR("Digitális óra: elemenként"));
+        card->setObjectName("caption");
+        root->addSpacing(10);
+        root->addWidget(card);
+        auto *grid = new QGridLayout;
+        grid->setHorizontalSpacing(10);
+        grid->setVerticalSpacing(8);
+        grid->setColumnStretch(2, 1);
+        const QStringList heads{TR("Elem"), TR("Látszik"), TR("Betűtípus"), TR("Méret"), TR("Szín"), TR("Vastagság")};
+        for (int c = 0; c < heads.size(); ++c) {
+            auto *h = new QLabel(heads[c]);
+            h->setObjectName("small");
+            grid->addWidget(h, 0, c);
+        }
+        struct El { const char *key; QString name; };
+        const El els[3] = {{"time", TR("Idő (óó:pp:mm)")}, {"hour", TR("Következő óráig")}, {"date", TR("Dátum")}};
+        QStringList families = QFontDatabase::families();
+        for (int r = 0; r < 3; ++r) {
+            const QString k = QStringLiteral("clock/") + QLatin1String(els[r].key) + QLatin1Char('/');
+            grid->addWidget(new QLabel(els[r].name), r + 1, 0);
+            auto *on = new QCheckBox;
+            on->setChecked(cs.value(k + "on", true).toBool());
+            grid->addWidget(on, r + 1, 1);
+            auto *font = new QComboBox;
+            font->addItem(TR("Alapértelmezett"), QString());
+            for (const QString &f : families) font->addItem(f, f);
+            font->setCurrentIndex(std::max(0, font->findData(cs.value(k + "font").toString())));
+            font->setMaxVisibleItems(18);
+            grid->addWidget(font, r + 1, 2);
+            auto *size = new QSpinBox;
+            size->setRange(0, 200);
+            size->setSpecialValueText(TR("alap"));
+            size->setSuffix(QStringLiteral(" px"));
+            size->setValue(cs.value(k + "size", 0).toInt());
+            grid->addWidget(size, r + 1, 3);
+            grid->addWidget(colorPick(k + "color", TR("Az elem színe")), r + 1, 4);
+            auto *bold = new QComboBox;
+            bold->addItem(TR("Alap"), -1);
+            bold->addItem(TR("Vastag"), 1);
+            bold->addItem(TR("Normál"), 0);
+            bold->setCurrentIndex(!cs.contains(k + "bold") ? 0 : cs.value(k + "bold").toBool() ? 1 : 2);
+            grid->addWidget(bold, r + 1, 5);
+            connect(on, &QCheckBox::toggled, this, [=, this](bool v) { QSettings().setValue(k + "on", v); main_->applyClockStyle(); });
+            connect(font, &QComboBox::activated, this, [=, this] {
+                const QString f = font->currentData().toString();
+                if (f.isEmpty()) QSettings().remove(k + "font");
+                else QSettings().setValue(k + "font", f);
+                main_->applyClockStyle();
+            });
+            connect(size, &QSpinBox::valueChanged, this, [=, this](int v) {
+                if (v <= 0) QSettings().remove(k + "size");
+                else QSettings().setValue(k + "size", v);
+                main_->applyClockStyle();
+            });
+            connect(bold, &QComboBox::activated, this, [=, this] {
+                const int v = bold->currentData().toInt();
+                if (v < 0) QSettings().remove(k + "bold");
+                else QSettings().setValue(k + "bold", v == 1);
+                main_->applyClockStyle();
+            });
+        }
+        root->addLayout(grid);
+
+        auto *cap2 = new QLabel(TR("Stúdióóra"));
+        cap2->setObjectName("caption");
+        root->addSpacing(10);
+        root->addWidget(cap2);
+        auto *sg = new QGridLayout;
+        sg->setHorizontalSpacing(10);
+        sg->setVerticalSpacing(8);
+        sg->setColumnStretch(2, 1);
+        auto *ring = new QComboBox;
+        ring->addItem(TR("A perc másodperce"), false);
+        ring->addItem(TR("Az óra végéig hátralévő perc"), true);
+        ring->setCurrentIndex(cs.value("clock/s/minutes", false).toBool() ? 1 : 0);
+        sg->addWidget(new QLabel(TR("A gyűrű mutatja")), 0, 0);
+        sg->addWidget(ring, 0, 1, Qt::AlignLeft);
+        const struct { const char *key; QString label; } cols[4] = {{"lit", TR("Égő pontok")}, {"five", TR("Ötödik pontok")},
+                                                                   {"off", TR("Kialudt pontok")}, {"digits", TR("Számjegyek")}};
+        for (int i = 0; i < 4; ++i) {
+            sg->addWidget(new QLabel(cols[i].label), i + 1, 0);
+            sg->addWidget(colorPick(QStringLiteral("clock/s/") + QLatin1String(cols[i].key), cols[i].label), i + 1, 1);
+        }
+        auto *ghost = new QCheckBox(TR("Halvány „8-as” szegmensek a számjegyek mögött"));
+        ghost->setChecked(cs.value("clock/s/ghost", true).toBool());
+        auto *secs = new QCheckBox(TR("A másodperc a szám alatt"));
+        secs->setChecked(cs.value("clock/s/seconds", true).toBool());
+        sg->addWidget(ghost, 5, 0, 1, 2);
+        sg->addWidget(secs, 6, 0, 1, 2);
+        root->addLayout(sg);
+        connect(ring, &QComboBox::activated, this, [=, this] { QSettings().setValue("clock/s/minutes", ring->currentData().toBool()); main_->applyClockStyle(); });
+        connect(ghost, &QCheckBox::toggled, this, [this](bool v) { QSettings().setValue("clock/s/ghost", v); main_->applyClockStyle(); });
+        connect(secs, &QCheckBox::toggled, this, [this](bool v) { QSettings().setValue("clock/s/seconds", v); main_->applyClockStyle(); });
+        auto *note = new QLabel(TR("A stúdióóra színei alapból a kiválasztott színsémából jönnek, ezért a világos és a sötét sémán is jól látszanak. "
+                                   "Az idő, a dátum és a „következő óráig” a stúdióórában is a fenti kapcsolókkal rejthető el."));
+        note->setObjectName("small");
+        note->setWordWrap(true);
+        root->addWidget(note);
+        auto *reset = new QPushButton(TR("Gyári beállítás"));
+        reset->setToolTip(TR("Az óra minden beállítása visszaáll az alapértékre."));
+        connect(reset, &QPushButton::clicked, this, [this] {
+            QSettings s;
+            s.remove("clock");
+            main_->applyClockStyle();
+            showPage(TR("Óra"));
+        });
+        auto *rr = new QHBoxLayout;
+        rr->addWidget(reset);
+        rr->addStretch(1);
+        root->addLayout(rr);
+        root->addStretch(1);
+    }
 
     root = newPage(TR("Elemzés"));
     if (LibraryAnalyzer *an = main_->analyzer()) {

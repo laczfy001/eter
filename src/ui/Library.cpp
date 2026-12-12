@@ -1598,6 +1598,8 @@ void CategoriesDialog::reload(int selectId)
 {
     list_->blockSignals(true);
     list_->clear();
+    list_->ensurePolished();
+    const int rowH = std::max(list_->fontMetrics().height(), list_->iconSize().height()) + 18;
     int row = -1;
     for (const Category &c : db_->categories()) {
         QString tplName;
@@ -1608,6 +1610,9 @@ void CategoriesDialog::reload(int selectId)
                                          TR("%1  ·  %2  ·  %3 elem").arg(c.name, kindLabel(c.kind)).arg(c.itemCount)
                                              + (tplName.isEmpty() ? QString() : TR("  ·  mix: %1").arg(tplName)));
         item->setData(Qt::UserRole, c.id);
+        // Rögzített sormagasság: a stíluslap kitöltése és a betűméret miatt (főleg Windowson, nagyított képernyőn) a
+        // számított magasság eltérhetett a rajzoltól, és a sorok egymásra csúsztak.
+        item->setSizeHint(QSize(0, rowH));
         list_->addItem(item);
         if (c.id == selectId) row = list_->count() - 1;
     }

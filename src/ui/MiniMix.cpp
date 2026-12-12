@@ -113,8 +113,14 @@ void MiniMixCanvas::paintEvent(QPaintEvent *)
     mono.setPixelSize(10);
     p.setFont(mono);
     p.setPen(theme::c("#4a5160"));
-    const qint64 first = (viewStart_ / 5000) * 5000;
-    for (qint64 t = first; t < viewStart_ + window_; t += 5000) {
+    // A jelölések közti lépés a nagyításhoz igazodik (legalább ~60 képpont jusson egy jelölésre).
+    qint64 tickStep = 5000;
+    for (const qint64 s : {5000, 10000, 15000, 30000, 60000}) {
+        tickStep = s;
+        if (double(s) * pxPerMs >= 60.0) break;
+    }
+    const qint64 first = (viewStart_ / tickStep) * tickStep;
+    for (qint64 t = first; t < viewStart_ + window_; t += tickStep) {
         if (t < 0) continue;
         const double x = xOf(t);
         p.drawLine(QPointF(x, 0), QPointF(x, 6));
@@ -250,10 +256,10 @@ void MiniMixCanvas::mouseReleaseEvent(QMouseEvent *e)
 
 void MiniMixCanvas::wheelEvent(QWheelEvent *e)
 {
-    // Görgő: nagyítás a kurzor körül, 6 és 96 másodperc között.
+    // Görgő: nagyítás a kurzor körül, 6 és 300 másodperc között (kifelé is nagyítható a teljes átmenet áttekintéséhez).
     const int dy = e->angleDelta().y();
     if (!dy) return;
-    const qint64 w = std::clamp<qint64>(dy > 0 ? window_ / 2 : window_ * 2, 6000, 96000);
+    const qint64 w = std::clamp<qint64>(dy > 0 ? window_ / 2 : window_ * 2, 6000, 300000);
     const double frac = e->position().x() / std::max(1, width());
     const double anchor = viewStart_ + frac * window_;
     window_ = w;

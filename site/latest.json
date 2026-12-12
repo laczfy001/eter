@@ -1,10 +1,10 @@
 {
- "tag_name": "v0.76.0",
- "name": "Éter 0.76.0",
+ "tag_name": "v0.80.0",
+ "name": "Éter 0.80.0",
  "prerelease": false,
  "draft": false,
- "published_at": "2026-12-11T14:39:41Z",
- "html_url": "https://github.com/laczfy001/eter/releases/tag/v0.76.0",
- "body": "### Changed\n- The clean main window is the default on new installations. An existing installation with a saved layout keeps the\n  classic main window until it is switched on (Layout menu or Settings → Appearance).",
+ "published_at": "2026-12-12T02:07:20Z",
+ "html_url": "https://github.com/laczfy001/eter/releases/tag/v0.80.0",
+ "body": "### Added\n- Brazilian Portuguese interface (Settings → Language → Português (Brasil)), complete: all 3309 texts translated.\n  Restart the program after changing the language. Translation corrections are welcome (see CONTRIBUTING.md).",
  "assets": []
 }

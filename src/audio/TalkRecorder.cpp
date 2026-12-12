@@ -206,7 +206,7 @@ QString TalkRecorder::fileNameFor(const QDateTime &t)
     return QStringLiteral("Beszed-%1.mp3").arg(t.toString(QStringLiteral("yyyy-MM-dd-HHmmss")));
 }
 
-void TalkRecorder::feed(const float *stereo, int frames, bool gate)
+void TalkRecorder::feed(const float *stereo, int frames, bool gate, bool startNow)
 {
     if (!cfg_.enabled || frames <= 0) return;
     const double secs = double(frames) / eter::kRate;
@@ -224,7 +224,7 @@ void TalkRecorder::feed(const float *stereo, int frames, bool gate)
             prerollS_ -= double(preroll_.front().size() / 2) / eter::kRate;
             preroll_.pop_front();
         }
-        if (!(gate && voiced)) return;
+        if (!(gate && (voiced || startNow))) return;
         const QString folder = cfg_.folder.isEmpty() ? defaultFolder() : cfg_.folder;
         QString path = QDir(folder).filePath(fileNameFor(eter::now()));
         // Ugyanabban a másodpercben induló második felvétel ne írja felül az elsőt.
@@ -250,7 +250,7 @@ void TalkRecorder::feed(const float *stereo, int frames, bool gate)
         recording_ = true;
         sinceVoice_ = sinceGate_ = 0;
         total_ = secs;
-        voiced_ = secs;
+        voiced_ = voiced ? secs : 0;
         return;
     }
 

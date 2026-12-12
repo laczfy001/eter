@@ -13,10 +13,11 @@
 
 class TalkRecorder {
 public:
-    enum Trigger { NoMusic = 0, MicOn = 1, Both = 2 };
     struct Config {
         bool enabled = false;
-        Trigger trigger = NoMusic;
+        bool onStop = true;                 // ha leáll a lejátszás (egyik lejátszó sem szól)
+        bool onMic = true;                  // ha be van kapcsolva a mikrofon (F8, MIDI, gomb)
+        QString source;                     // üres: a program kimenete; „in:” + eszköznév: hangkártya-bemenet („in:” az alapértelmezett)
         QString folder;
         int kbps = 128;
         int keepDays = 30;                  // 0: sosem töröl
@@ -26,7 +27,8 @@ public:
     void configure(const Config &c);
     const Config &config() const { return cfg_; }
     // 48 kHz sztereó darab; „gate”: a feltétel (zene/mikrofon) most teljesül-e. A felület szálán hívandó.
-    void feed(const float *stereo, int frames, bool gate);
+    // „startNow”: a feltétel most vált igazzá a mikrofonnal (F8), ekkor csendben is indul a felvétel.
+    void feed(const float *stereo, int frames, bool gate, bool startNow = false);
     bool recording() const { return recording_; }
     QString currentFile() const;
     QString lastError() const;

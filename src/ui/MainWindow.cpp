@@ -6,6 +6,7 @@
 #include "CommandPalette.h"
 #include "QuickVtDialog.h"
 #include "audio/TalkRecorder.h"
+#include "StudioClock.h"
 #include "TransOutEdit.h"
 #include "SettingsTransfer.h"
 #include "db/ServerSync.h"
@@ -276,6 +277,7 @@ MainWindow::MainWindow(Database *db, const QString &backendOverride, QWidget *pa
     timer_->setTimerType(Qt::PreciseTimer);
     connect(timer_, &QTimer::timeout, this, &MainWindow::tick);
     timer_->start(30);
+    applyClockStyle();
     updateClock();
     reconcile();
     refreshTable();
@@ -961,6 +963,8 @@ QWidget *MainWindow::buildDeck()
     };
     connect(mixer_, &ChannelMixer::changed, this, &MainWindow::applyMixerGains);
     kl->addWidget(clock_);
+    studio_ = new StudioClock;
+    kl->addWidget(studio_, 10);
     kl->addLayout(dateRow);
     micBadge_ = new QLabel;
     micBadge_->setObjectName("micBadge");
@@ -3189,10 +3193,51 @@ void MainWindow::updateClock()
 {
     const QDateTime now = eter::now();
     clock_->setText(now.toString("HH:mm:ss"));
+    if (studio_) studio_->setTime(now.time());
     updateMicView();
     date_->setText(i18n::locale().toString(now.date(), TR("yyyy. MMM d., dddd")));
     const int left = 3600 - (now.time().minute() * 60 + now.time().second());
     toHour_->setText(QStringLiteral("%1:%2").arg(left / 60).arg(left % 60, 2, 10, QLatin1Char('0')));
+}
+
+// Az Óra panel kinézete: digitális (saját betűvel, mérettel, színnel) vagy stúdióóra; az elemek külön ki-be kapcsolhatók.
+void MainWindow::applyClockStyle()
+{
+    if (!clock_ || !studio_) return;
+    QSettings s;
+    const bool studio = s.value("clock/style", "digital").toString() == QLatin1String("studio");
+    auto styleOf = [&s](const QString &e, QLabel *lab, bool defBold) {
+        const QString k = QStringLiteral("clock/") + e + QLatin1Char('/');
+        lab->setVisible(s.value(k + "on", true).toBool());
+        QStringList css;
+        const QString font = s.value(k + "font").toString();
+        if (!font.isEmpty()) css << QStringLiteral("font-family: \"%1\";").arg(font);
+        if (const int px = s.value(k + "size", 0).toInt(); px > 0) css << QStringLiteral("font-size: %1px;").arg(px);
+        const QString col = s.value(k + "color").toString();
+        if (QColor(col).isValid()) css << QStringLiteral("color: %1;").arg(QColor(col).name());
+        if (s.contains(k + "bold")) css << QStringLiteral("font-weight: %1;").arg(s.value(k + "bold").toBool() ? 700 : 400);
+        Q_UNUSED(defBold);
+        lab->setStyleSheet(css.isEmpty() ? QString() : QStringLiteral("QLabel { ") + css.join(QLatin1Char(' ')) + QStringLiteral(" }"));
+        if (!css.isEmpty()) theme::rawCss(lab);       // a saját szín nem kerül a színséma átképezésébe
+    };
+    styleOf("time", clock_, false);
+    styleOf("hour", toHour_, false);
+    styleOf("date", date_, false);
+    clock_->setVisible(!studio && s.value("clock/time/on", true).toBool());
+    studio_->setVisible(studio);
+    StudioClock::Style st;
+    st.ringIsMinutes = s.value("clock/s/minutes", false).toBool();
+    auto col = [&s](const char *key) {
+        const QColor c(s.value(QStringLiteral("clock/s/") + QLatin1String(key)).toString());
+        return c.isValid() ? c : QColor();
+    };
+    st.lit = col("lit");
+    st.five = col("five");
+    st.off = col("off");
+    st.digits = col("digits");
+    st.ghost = s.value("clock/s/ghost", true).toBool();
+    st.showSeconds = s.value("clock/s/seconds", true).toBool();
+    studio_->setStyle(st);
 }
 
 // A készenlétben álló lejátszó: a betöltött, álló lejátszók közül a playlistben legelöl lévő elemé.
@@ -3669,6 +3714,15 @@ void MainWindow::reloadMixSettings()
 {
     smart_ = loadSmartMix(db_);
     assistAutoTrans_ = db_->setting("assist_auto_transitions", "0") == QLatin1String("1");
+    // Lejátszott elemek a playlistben: 30 marad (alap), vagy a beállított szám (0: azonnal eltűnnek).
+    keepPlayed_ = db_->setting("remove_played", "0") == QLatin1String("1") ? std::clamp(db_->setting("keep_played", "0").toInt(), 0, 30) : 30;
+    // Elem–lejátszó hozzárendelés (alapból kikapcsolva).
+    playerMap_.clear();
+    if (db_->setting("player_map", "0") == QLatin1String("1"))
+        for (const QString &k : kindKeys()) {
+            const int p = db_->setting(QStringLiteral("player_map_") + k, "-1").toInt();
+            if (p >= 0 && p < kPlayers) playerMap_.insert(k, p);
+        }
     stopAfter_.clear();
     for (const QString &id : db_->setting("stop_after").split(QLatin1Char(','), Qt::SkipEmptyParts)) stopAfter_.insert(id.toInt());
     if (table_) table_->viewport()->update();
@@ -3682,6 +3736,14 @@ void MainWindow::reloadMixSettings()
         p->autoCueDb = cueDb;
     }
     ++mixVersion_;   // a terv újraszámolása
+    if (table_) {
+        const int before = rows_.size();
+        trimHistory();                         // a „lejátszott elemek eltűnnek” beállítás azonnal érvényesül
+        if (rows_.size() != before) {
+            persistOrder();
+            refreshTable();
+        }
+    }
     if (mixPage_) mixPage_->reloadSmartMix();
 }
 
@@ -4958,6 +5020,11 @@ void MainWindow::reconcile()
         int empty = -1;
         const int n = activePlayers_;
         if (prevPlayer >= n) prevPlayer = -1;
+        // Beállított hozzárendelés (Beállítások → Playlist): az elem fajtájához rendelt lejátszó, ha az éppen szabad.
+        if (candidate && !playerMap_.isEmpty()) {
+            const int pref = playerMap_.value(candidate->item.kind.isEmpty() ? QStringLiteral("music") : candidate->item.kind, -1);
+            if (pref >= 0 && pref < n && idle.contains(pref) && !players_[pref]->isLoaded()) empty = pref;
+        }
         for (int k = 1; k <= n && empty < 0; ++k) {
             const int p = ((prevPlayer < 0 ? -1 : prevPlayer) + k + n) % n;
             if (idle.contains(p) && !players_[p]->isLoaded()) empty = p;
@@ -6688,7 +6755,7 @@ void MainWindow::showExternalReport(QWidget *parent, const QVector<ExtReport> &r
 // A lejátszott és kihagyott sorokból csak a legutóbbi néhány marad a listában; a többit a napló őrzi.
 void MainWindow::trimHistory()
 {
-    const int keep = 30;
+    const int keep = keepPlayed_;
     int done = 0;
     for (const Row &r : rows_)
         if (r.state == Row::Played || r.state == Row::Skipped || r.state == Row::Failed) ++done;
@@ -6988,7 +7055,7 @@ void MainWindow::configureLogger()
 // A program hangja (fő kimenet) a rögzítésnek és a streamnek kell; ha egyik sem kéri, a gyűjtése kikapcsol.
 void MainWindow::updateProgramTap()
 {
-    const bool want = (logger_ && logger_->config().enabled) || (talk_ && talk_->config().enabled) || (streams_ && streams_->wantsProgram());
+    const bool want = (logger_ && logger_->config().enabled) || (talk_ && talk_->config().enabled && !talk_->config().source.startsWith(QLatin1String("in:"))) || (streams_ && streams_->wantsProgram());
     if (want != engine_.programTap()) engine_.setProgramTap(want);
 }
 
@@ -7055,21 +7122,33 @@ void MainWindow::pumpLogger()
     const bool logging = logger_ && logger_->config().enabled;
     const bool streamProgram = streams_ && streams_->wantsProgram();
     const bool talking = talk_ && talk_->config().enabled;
-    if (logging || streamProgram || talking) {
-        // A beszédfelvétel feltétele: nincs zene, be van kapcsolva a mikrofon, vagy mindkettő.
-        bool gate = false;
-        if (talking) {
-            const auto trig = talk_->config().trigger;
-            const bool quiet = !musicPlaying();
-            gate = trig == TalkRecorder::NoMusic ? quiet : trig == TalkRecorder::MicOn ? micOn_ : (quiet && micOn_);
-        }
+    const bool talkInput = talking && talk_->config().source.startsWith(QLatin1String("in:"));
+    const bool talkProgram = talking && !talkInput;
+    // A beszédfelvétel feltétele: leállt a lejátszás, és/vagy be van kapcsolva a mikrofon (F8, MIDI, gomb).
+    bool gate = false, startNow = false;
+    if (talking) {
+        const auto &tc = talk_->config();
+        gate = (tc.onStop && !anyPlaying()) || (tc.onMic && micOn_);
+        startNow = tc.onMic && micOn_ && !talkPrevMic_;
+        talkPrevMic_ = micOn_;
+    }
+    if (logging || streamProgram || talkProgram) {
         if (tapBuf_.empty()) tapBuf_.resize(size_t(eter::kRate) * 2);   // 1 mp
         for (int guard = 0; guard < 20; ++guard) {
             const int n = engine_.readProgram(tapBuf_.data(), eter::kRate);
             if (n <= 0) break;
             if (logging) logger_->feed(tapBuf_.data(), n);
-            if (talking) talk_->feed(tapBuf_.data(), n, gate);
+            if (talkProgram) talk_->feed(tapBuf_.data(), n, gate, startNow), startNow = false;
             if (streamProgram) streams_->feedProgram(tapBuf_.data(), n);
+        }
+    }
+    if (talkInput && !talkInput_.isNull()) {
+        if (inBuf_.empty()) inBuf_.resize(size_t(eter::kRate) * 2);
+        for (int guard = 0; guard < 20; ++guard) {
+            const int n = engine_.readInput(talkInput_.toStdString(), inBuf_.data(), eter::kRate);
+            if (n <= 0) break;
+            talk_->feed(inBuf_.data(), n, gate, startNow);
+            startNow = false;
         }
     }
     if (!streamInputs_.isEmpty()) {
@@ -7109,6 +7188,14 @@ void MainWindow::pumpLogger()
     }
 }
 
+// Szól-e most bármelyik lejátszó (zenei vagy sem).
+bool MainWindow::anyPlaying() const
+{
+    for (const Row &r : rows_)
+        if (r.state == Row::Playing) return true;
+    return false;
+}
+
 // Szól-e most zenei elem: egy lejátszó játszik, és a sor kategóriája zenei típusú (jingle, azonosító, reklám, voice track nem az).
 bool MainWindow::musicPlaying() const
 {
@@ -7123,12 +7210,29 @@ void MainWindow::configureTalk()
     QSettings st;
     TalkRecorder::Config c;
     c.enabled = st.value("talk/enabled", false).toBool();                      // alapból kikapcsolva
-    c.trigger = static_cast<TalkRecorder::Trigger>(std::clamp(st.value("talk/trigger", 0).toInt(), 0, 2));
+    // A régi „talk/trigger” (0: nincs zene, 1: mikrofon, 2: mindkettő) átvétele, amíg az új beállítás nincs elmentve.
+    const int oldTrig = std::clamp(st.value("talk/trigger", 2).toInt(), 0, 2);
+    c.onStop = st.value("talk/onStop", oldTrig != 1).toBool();
+    c.onMic = st.value("talk/onMic", oldTrig != 0).toBool();
+    c.source = st.value("talk/source").toString();
     c.folder = st.value("talk/folder").toString();
     if (c.folder.isEmpty()) c.folder = TalkRecorder::defaultFolder();
     c.kbps = st.value("talk/kbps", 128).toInt();
     c.keepDays = st.value("talk/days", 30).toInt();
     talk_->configure(c);
+    // A hangkártya-bemenet megnyitása/bezárása (a motor számolja a használókat, a stream bemenete mellett is).
+    const QString wantIn = c.enabled && c.source.startsWith(QLatin1String("in:")) ? c.source.mid(3) : QString();
+    const bool wantOpen = c.enabled && c.source.startsWith(QLatin1String("in:"));
+    if (!talkInput_.isNull()) {
+        engine_.closeInput(talkInput_.toStdString());
+        talkInput_ = QString();
+    }
+    if (wantOpen) {
+        std::string err;
+        if (engine_.openInput(wantIn.toStdString(), &err)) talkInput_ = wantIn.isNull() ? QStringLiteral("") : wantIn;
+        else sayWarning(QStringLiteral("Beszédfelvétel"), TR("A beszédfelvétel bemenete nem nyitható meg (%1): %2")
+                                                              .arg(wantIn.isEmpty() ? TR("alapértelmezett bemenet") : wantIn, QString::fromStdString(err)), 10000);
+    }
     updateProgramTap();
 }
 

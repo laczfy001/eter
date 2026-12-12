@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(eter VERSION 0.76.0 LANGUAGES C CXX)
+project(eter VERSION 0.80.0 LANGUAGES C CXX)
 if(WIN32)
     enable_language(RC)
 endif()
@@ -43,6 +43,7 @@ add_executable(eter
     src/i18n_en.cpp
     src/i18n_de.cpp
     src/i18n_nl.cpp
+    src/i18n_pt.cpp
     src/audio/Decoder.cpp
     src/audio/Source.cpp
     src/audio/Stream.cpp
@@ -60,6 +61,7 @@ add_executable(eter
     src/ui/LibraryTools.cpp
     src/ui/LibraryTree.cpp
     src/ui/LoggerWeekGrid.cpp
+    src/ui/StudioClock.cpp
     src/ui/Shortcuts.cpp
     src/ui/MainWindowShortcuts.cpp
     src/ui/SettingsShortcuts.cpp

@@ -1,5 +1,7 @@
 #include "i18n.h"
 #include "PlayerWidget.h"
+#include <QScreen>
+#include <QGuiApplication>
 #include "Theme.h"
 #include "Widgets.h"
 
@@ -619,8 +621,17 @@ void PlayerWidget::showBio()
     auto *src = new QLabel(TR("Forrás: %1").arg(d.sources.isEmpty() ? QStringLiteral("TheAudioDB") : d.sources.join(QStringLiteral(", "))));
     src->setObjectName("small");
     v->addWidget(src);
-    pop->resize(560, 440);
-    QPoint at = bioBtn_->mapToGlobal(QPoint(0, bioBtn_->height() + 4));
+    // A képernyő szabad területére igazítjuk: széles ablaknál a gomb a jobb szélen van, és a 560 px széles panel kilógott.
+    const QPoint below = bioBtn_->mapToGlobal(QPoint(0, bioBtn_->height() + 4));
+    QScreen *scr = QGuiApplication::screenAt(bioBtn_->mapToGlobal(bioBtn_->rect().center()));
+    if (!scr) scr = QGuiApplication::primaryScreen();
+    const QRect area = scr ? scr->availableGeometry() : QRect(0, 0, 1920, 1080);
+    pop->resize(std::min(560, area.width() - 16), std::min(440, area.height() - 16));
+    QPoint at = below;
+    if (at.x() + pop->width() > area.right() - 8) at.setX(bioBtn_->mapToGlobal(QPoint(bioBtn_->width(), 0)).x() - pop->width());
+    at.setX(std::clamp(at.x(), area.left() + 8, std::max(area.left() + 8, area.right() - 8 - pop->width())));
+    if (at.y() + pop->height() > area.bottom() - 8) at.setY(bioBtn_->mapToGlobal(QPoint(0, -4)).y() - pop->height());
+    at.setY(std::clamp(at.y(), area.top() + 8, std::max(area.top() + 8, area.bottom() - 8 - pop->height())));
     pop->move(at);
     pop->show();
 }

@@ -1,5 +1,47 @@
 # Changelog
 
+## 0.80.0
+
+### Added
+- Brazilian Portuguese interface (Settings → Language → Português (Brasil)), complete: all 3309 texts translated.
+  Restart the program after changing the language. Translation corrections are welcome (see CONTRIBUTING.md).
+
+## 0.79.0
+
+### Added
+- Settings → Clock: the clock panel can be switched between the digital clock and a new studio clock. The digital
+  clock is customisable per element (time, time to the next hour, date): shown or hidden, font, size, colour and
+  weight. The studio clock is a ring of 60 dots (the seconds of the minute, or the minutes left to the end of the
+  hour) around segment-style digits, with the seconds below.
+- The studio clock follows the colour scheme (light, dark, custom) by default; its dot and digit colours can also be
+  set by hand. Faint "8" segments and the seconds can be switched off.
+
+## 0.78.0
+
+### Added
+- Settings → Playlist: played items can disappear from the playlist automatically (they stay in the library). A
+  number sets how many played items remain visible (0 = none). By default the last 30 stay visible, as before.
+- Settings → Playlist: items can be assigned to a player by kind, for example music on B and jingles on A. It is off by
+  default. When the chosen player is busy the item goes to the next free player, so nothing gets stuck.
+- The waveform of the mini mix editor can be zoomed out further (up to 5 minutes, it was 96 seconds); the time marks
+  follow the zoom.
+
+## 0.77.0
+
+### Changed
+- Automatic speech recording: the single "when to start" list is replaced by two independent conditions: when playback
+  stops (no player is playing) and/or when the microphone is on (F8, a MIDI button or the Mic button). Non-music items
+  such as a news bed or a jingle no longer start a recording on their own. When the microphone is switched on, the
+  recording starts at once, even if nothing is audible yet.
+- New "Record from" choice: the broadcast (program output) or a sound card input, for example only the microphone
+  without the music or the bed. An existing "when to start" setting is carried over.
+
+### Fixed
+- The artist biography popup of a player could run off the right edge of the screen when the window was wide. It now
+  stays inside the screen (it opens to the left of the button or above it when there is no room).
+- Categories dialog: the list rows could overlap (cut-off text, uneven swatches) on some systems and display scales.
+  The rows now have a fixed height computed from the font.
+
 ## 0.76.0
 
 ### Changed

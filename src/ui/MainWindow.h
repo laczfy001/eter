@@ -156,6 +156,9 @@ public:
         return out;
     }
     int requestIndexForTest(int itemId, bool *moved) const { return requestInsertIndex(db_->item(itemId), moved); }
+    int rowCountForTest() const { return int(rows_.size()); }
+    int rowPlayerForTest(int index) const { return index >= 0 && index < rows_.size() ? rows_[index].player : -2; }
+    int rowStateForTest(int index) const { return index >= 0 && index < rows_.size() ? int(rows_[index].state) : -1; }
     int rowIdForTest(int index) const { return index >= 0 && index < rows_.size() ? rows_[index].id : -1; }
     void toggleStopAfterForTest(int rowId) { toggleStopAfter(rowId); }
     bool stopAfterForTest(int rowId) const { return stopAfter_.contains(rowId); }
@@ -519,6 +522,7 @@ public:
     int undoCount() const { return int(undo_.size()); }   // fejlesztői ellenőrzéshez
 private:
     QLabel *listInfo_ = nullptr, *listHint_ = nullptr;
+    class StudioClock *studio_ = nullptr;
     QLabel *clock_ = nullptr, *date_ = nullptr, *toHour_ = nullptr, *masterDb_ = nullptr;
     MeterWidget *master_ = nullptr;
     QPushButton *nextBtn_ = nullptr, *pflBtn_ = nullptr;
@@ -741,7 +745,11 @@ public:
 private:
     // Adásrögzítés (logger)
     std::unique_ptr<ProgramLogger> logger_;
+    QString talkInput_;                                  // a beszédfelvétel megnyitott hangkártya-bemenete (null: nincs)
+    bool talkPrevMic_ = false;
     std::unique_ptr<class TalkRecorder> talk_;           // a beszéd automatikus felvétele (alapból kikapcsolva)
+    int keepPlayed_ = 30;                                // ennyi lejátszott elem marad a playlistben
+    QHash<QString, int> playerMap_;                      // elemfajta → lejátszó (üres: ki van kapcsolva)
     bool musicPlaying() const;                           // szól-e most zenei elem (a beszédfelvétel feltételéhez)
     class NowPlaying *nowPlaying_ = nullptr;
     class LibraryAnalyzer *analyzer_ = nullptr;
@@ -755,8 +763,10 @@ public:
     QString loggerStatus() const;
     static QString loggerWhen(const QDateTime &t);
     ProgramLogger *logger() const { return logger_.get(); }
+    void applyClockStyle();                              // az Óra panel kinézete (Beállítások → Óra: clock/…)
     void configureTalk();                                // a beszédfelvétel beállításainak (talk/…) betöltése
     QString talkStatus() const;
+    bool anyPlaying() const;
     // „Most szól” kiírás (fájl, Icecast): a beállítások mentése után újraolvassa őket.
     void configureNowPlaying();
     // Adatbázis exportálása (konzisztens másolat) és importálása (ellenőrzés, biztonsági mentés, újraindítás).

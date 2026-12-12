@@ -146,6 +146,13 @@ for Icecast and a backup playout in one desktop application.
 - **Program logger**: what goes on air is recorded into hourly MP3 files, old ones are deleted after a set time.
   It records continuously or only in the hours of a weekly schedule (a 7 × 24 grid, the same every week); outside
   them the status bar shows when the next slot starts.
+- **Clock** (Settings → Clock): a digital clock with per-element font, size, colour and weight, or a studio clock
+  (a dot ring with segment digits) that follows the colour scheme.
+- **Playlist options** (Settings → Playlist): played items can vanish from the playlist automatically, and each item
+  kind can be assigned to a player (for example music on B, jingles on A). Both are off by default.
+- **Automatic speech recording**: saves speech into separate MP3 files, only while playback has stopped and/or the
+  microphone is on (F8, MIDI, button), and only while there is sound. It records the broadcast or a chosen sound card
+  input (for example just the microphone, without the music).
 - **Play log** with CSV export.
 - **Error log:** every error and warning (unexpected exit, crash, interface, database, audio, stream, website, SQL
   server, MIDI, …) in daily text files in the program folder (`logs/`); *Help → Error log folder…*.
@@ -214,7 +221,7 @@ See the [backup playout guide](docs/backup-playout.md) for setup, takeover behav
 
 ### Other
 
-- English, German, Dutch and Hungarian interface (Settings → Language); the browser remote follows the browser's language.
+- English, German, Dutch, Brazilian Portuguese and Hungarian interface (Settings → Language); the browser remote follows the browser's language.
 - **Command palette** (Ctrl+K): find and add a track, play a cartwall button, open a page or run any menu action from
   one field.
 - **Undo / redo in the playlist** (Ctrl+Z, Ctrl+Shift+Z) and multi-row selection (Ctrl/Shift + click).
@@ -349,7 +356,7 @@ of the latest release in the browser, so a new release needs no change to the si
 - `src/db` – SQLite layer and migrations; `schema.sql` – the database schema
 - `src/sched` – playlist generation
 - `packaging` – desktop entry, Windows resources, the libproxy stand-in used in the AppImage
-- `i18n/en.json`, `i18n/de.json`, `i18n/nl.json` – English, German and Dutch interface text (see [CONTRIBUTING.md](CONTRIBUTING.md))
+- `i18n/en.json`, `i18n/de.json`, `i18n/nl.json`, `i18n/pt.json` – English, German, Dutch and Brazilian Portuguese interface text (see [CONTRIBUTING.md](CONTRIBUTING.md))
 
 Source comments are in Hungarian. The changes of each version are listed in [CHANGELOG.md](CHANGELOG.md); a summary of what is new since 0.18 is in
 [docs/whats-new-since-0.18.md](docs/whats-new-since-0.18.md).
